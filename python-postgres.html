@@ -35,11 +35,326 @@
     <p class="lead">Chọn driver (psycopg, pg8000, PyMySQL), mở kết nối ngoài handler, truy vấn có tham số, transaction, phân trang, xử lý mất kết nối, SQLAlchemy.</p>
     <div class="goals"><b>Học xong bài này bạn sẽ:</b><ul><li>Viết repository truy vấn RDS an toàn</li><li>Quản lý kết nối đúng kiểu Lambda</li><li>Dùng transaction cho thao tác nhiều bước</li></ul></div>
   </header>
-  <div class="prose"><p>Bài này đang được viết.</p></div>
+  <div class="prose"><h2 id="chon-driver"><a href="#chon-driver" class="anchor" aria-hidden="true">#</a>Chọn driver</h2>
+<table>
+<tr><th>Database</th><th>Driver</th><th>Ghi chú</th></tr>
+<tr><td>PostgreSQL</td><td><b>psycopg 3</b> (<code>psycopg[binary]</code>)</td><td>Hiện đại, nhanh, API đẹp. Có phần biên dịch: phải cài bản Linux khi đóng gói (bài 16)</td></tr>
+<tr><td>PostgreSQL</td><td><code>psycopg2-binary</code></td><td>Bản cũ, vẫn rất phổ biến trong dự án có sẵn. Cùng vấn đề đóng gói</td></tr>
+<tr><td>PostgreSQL</td><td><b>pg8000</b></td><td>Viết thuần Python: cài trên Windows rồi zip lên Lambda chạy luôn. Chậm hơn chút, đủ cho hầu hết API</td></tr>
+<tr><td>MySQL / Aurora MySQL</td><td><b>PyMySQL</b></td><td>Thuần Python, dễ đóng gói</td></tr>
+<tr><td>Cả hai</td><td>SQLAlchemy (Core hoặc ORM)</td><td>Lớp trên driver. Dùng nếu dự án đã dùng</td></tr>
+</table>
+<p>Bài này dùng <b>psycopg 3</b> cho PostgreSQL, có ví dụ PyMySQL ở cuối. Mở <code>requirements.txt</code> của dự án để biết dự án dùng gì.</p>
+<div class="code"><div class="code-h"><span>PowerShell (Windows)</span><button class="copy" type="button">Sao chép</button></div><pre><code><span class="k">pip</span> install <span class="s">&quot;psycopg[binary]&quot;</span> boto3 <span class="k">aws</span>-lambda-powertools pydantic</code></pre></div>
+<aside class="tip"><p><code>boto3</code> có sẵn trong runtime Python của Lambda, nhưng phiên bản do AWS chọn và có thể đổi. Nhiều đội vẫn ghi <code>boto3</code> vào <code>requirements.txt</code> để cố định phiên bản. Ở máy, bạn luôn cần cài để chạy test.</p></aside>
+
+<h2 id="module-db-py-mot-ket-noi-moi-moi-truong"><a href="#module-db-py-mot-ket-noi-moi-moi-truong" class="anchor" aria-hidden="true">#</a>Module db.py: một kết nối mỗi môi trường</h2>
+<p>Mẫu chuẩn cho Lambda: kết nối tạo <b>lười</b> (lần đầu cần mới tạo), lưu ở biến module, dùng lại cho các request sau, tự kết nối lại khi bị đứt (database restart, proxy đóng kết nối nhàn rỗi).</p>
+<div class="code"><div class="code-h"><span>src/db.py</span><button class="copy" type="button">Sao chép</button></div><pre><code><span class="k">import</span> json
+<span class="k">import</span> logging
+<span class="k">import</span> os
+
+<span class="k">import</span> boto3
+<span class="k">import</span> psycopg
+<span class="k">from</span> psycopg.rows <span class="k">import</span> dict_row
+
+logger = logging.<span class="f">getLogger</span>(__name__)
+
+DB_HOST = os.environ[<span class="s">&quot;DB_HOST&quot;</span>]                 <span class="c"># endpoint RDS hoặc RDS Proxy</span>
+DB_PORT = <span class="t">int</span>(os.environ.<span class="f">get</span>(<span class="s">&quot;DB_PORT&quot;</span>, <span class="s">&quot;5432&quot;</span>))
+DB_NAME = os.environ[<span class="s">&quot;DB_NAME&quot;</span>]
+DB_SECRET_ARN = os.environ[<span class="s">&quot;DB_SECRET_ARN&quot;</span>]     <span class="c"># secret chứa username / password</span>
+
+_secrets = boto3.<span class="f">client</span>(<span class="s">&quot;secretsmanager&quot;</span>)
+_conn: psycopg.Connection | <span class="k">None</span> = <span class="k">None</span>
+
+
+<span class="k">def</span> <span class="f">_credentials</span>() -&gt; <span class="t">dict</span>:
+    value = _secrets.<span class="f">get_secret_value</span>(SecretId=DB_SECRET_ARN)[<span class="s">&quot;SecretString&quot;</span>]
+    <span class="k">return</span> json.<span class="f">loads</span>(value)
+
+
+<span class="k">def</span> <span class="f">_connect</span>() -&gt; psycopg.Connection:
+    cred = <span class="f">_credentials</span>()
+    logger.<span class="f">info</span>(<span class="s">&quot;Mở kết nối mới tới %s&quot;</span>, DB_HOST)
+    <span class="k">return</span> psycopg.<span class="f">connect</span>(
+        host=DB_HOST,
+        port=DB_PORT,
+        dbname=DB_NAME,
+        user=cred[<span class="s">&quot;username&quot;</span>],
+        password=cred[<span class="s">&quot;password&quot;</span>],
+        connect_timeout=<span class="n">5</span>,          <span class="c"># lỗi rõ ràng sau 5 giây thay vì treo tới hết timeout của hàm</span>
+        sslmode=<span class="s">&quot;require&quot;</span>,          <span class="c"># RDS PostgreSQL bản mới bắt buộc SSL</span>
+        autocommit=<span class="k">True</span>,            <span class="c"># mỗi câu lệnh tự commit, khi cần nhiều lệnh thì dùng transaction()</span>
+        row_factory=dict_row,       <span class="c"># mỗi dòng là dict {&quot;id&quot;: 1, &quot;title&quot;: &quot;...&quot;}</span>
+        application_name=os.environ.<span class="f">get</span>(<span class="s">&quot;AWS_LAMBDA_FUNCTION_NAME&quot;</span>, <span class="s">&quot;local&quot;</span>),
+    )
+
+
+<span class="k">def</span> <span class="f">get_conn</span>() -&gt; psycopg.Connection:
+    <span class="k">global</span> _conn
+    <span class="k">if</span> _conn <span class="k">is</span> <span class="k">None</span> <span class="k">or</span> _conn.closed <span class="k">or</span> _conn.broken:
+        _conn = <span class="f">_connect</span>()
+    <span class="k">return</span> _conn
+
+
+<span class="k">def</span> <span class="f">fetch_all</span>(sql: <span class="t">str</span>, params: <span class="t">tuple</span> | <span class="t">dict</span> = ()) -&gt; <span class="t">list</span>[<span class="t">dict</span>]:
+    <span class="k">return</span> <span class="f">_run</span>(<span class="k">lambda</span> c: c.<span class="f">execute</span>(sql, params).<span class="f">fetchall</span>())
+
+
+<span class="k">def</span> <span class="f">fetch_one</span>(sql: <span class="t">str</span>, params: <span class="t">tuple</span> | <span class="t">dict</span> = ()) -&gt; <span class="t">dict</span> | <span class="k">None</span>:
+    <span class="k">return</span> <span class="f">_run</span>(<span class="k">lambda</span> c: c.<span class="f">execute</span>(sql, params).<span class="f">fetchone</span>())
+
+
+<span class="k">def</span> <span class="f">execute</span>(sql: <span class="t">str</span>, params: <span class="t">tuple</span> | <span class="t">dict</span> = ()) -&gt; <span class="t">int</span>:
+    <span class="k">return</span> <span class="f">_run</span>(<span class="k">lambda</span> c: c.<span class="f">execute</span>(sql, params).rowcount)
+
+
+<span class="k">def</span> <span class="f">_run</span>(fn):
+    <span class="s">&quot;&quot;&quot;Chạy fn(conn). Nếu kết nối đã chết (database khởi động lại...), mở lại và thử đúng một lần.&quot;&quot;&quot;</span>
+    <span class="k">global</span> _conn
+    <span class="k">try</span>:
+        <span class="k">return</span> <span class="f">fn</span>(<span class="f">get_conn</span>())
+    <span class="k">except</span> psycopg.OperationalError:
+        logger.<span class="f">warning</span>(<span class="s">&quot;Kết nối hỏng, mở lại và thử lại một lần&quot;</span>)
+        _conn = <span class="k">None</span>
+        <span class="k">return</span> <span class="f">fn</span>(<span class="f">get_conn</span>())</code></pre></div>
+<aside class="warn"><p>Chỉ tự thử lại với câu <b>đọc</b> hoặc câu ghi an toàn khi chạy hai lần. Nếu lỗi xảy ra sau khi database đã nhận lệnh <code>INSERT</code>, thử lại có thể tạo bản ghi trùng. Với thao tác ghi quan trọng, dùng ràng buộc <code>UNIQUE</code> hoặc idempotency key.</p></aside>
+<aside class="tip"><p>Thay <code>_credentials()</code> bằng <code>parameters.get_secret(DB_SECRET_ARN, transform="json", max_age=300)</code> của Powertools để có cache sẵn. Khi RDS tự xoay mật khẩu, kết nối cũ vẫn sống, kết nối mới đọc mật khẩu mới.</p></aside>
+
+<h2 id="truy-van-co-tham-so-khong-bao-gio-ghep-chuoi"><a href="#truy-van-co-tham-so-khong-bao-gio-ghep-chuoi" class="anchor" aria-hidden="true">#</a>Truy vấn có tham số: không bao giờ ghép chuỗi</h2>
+<div class="code bad"><div class="code-h"><span>Python</span><span class="mark bad">Sai / nguy hiểm</span><button class="copy" type="button">Sao chép</button></div><pre><code>title = body[<span class="s">&quot;title&quot;</span>]
+db.<span class="f">execute</span>(<span class="s">f&quot;INSERT INTO tasks (title) VALUES ('{title}')&quot;</span>)
+<span class="c"># title = &quot;x'); DROP TABLE tasks; --&quot;  -&gt;  mất bảng</span></code></pre></div>
+<div class="code good"><div class="code-h"><span>Python</span><span class="mark good">Đúng / nên làm</span><button class="copy" type="button">Sao chép</button></div><pre><code>db.<span class="f">execute</span>(<span class="s">&quot;INSERT INTO tasks (title, owner_id) VALUES (%s, %s)&quot;</span>, (title, user.sub))
+<span class="c"># hoặc tham số có tên</span>
+db.<span class="f">execute</span>(<span class="s">&quot;INSERT INTO tasks (title, owner_id) VALUES (%(title)s, %(owner)s)&quot;</span>, {<span class="s">&quot;title&quot;</span>: title, <span class="s">&quot;owner&quot;</span>: user.sub})</code></pre></div>
+<p>Driver gửi câu lệnh và giá trị <b>tách riêng</b>, giá trị không bao giờ được hiểu là SQL. Lưu ý <code>%s</code> của psycopg không phải định dạng chuỗi của Python: không bao giờ viết <code>"... %s" % title</code>.</p>
+<p>Tham số chỉ thay được <b>giá trị</b>, không thay được tên bảng / tên cột / hướng sắp xếp. Khi cần sắp xếp theo cột người dùng chọn, dùng danh sách cho phép:</p>
+<div class="code"><div class="code-h"><span>Python</span><button class="copy" type="button">Sao chép</button></div><pre><code><span class="k">from</span> psycopg <span class="k">import</span> sql
+
+SORTABLE = {<span class="s">&quot;created_at&quot;</span>, <span class="s">&quot;due_date&quot;</span>, <span class="s">&quot;title&quot;</span>}
+
+
+<span class="k">def</span> <span class="f">list_sorted</span>(owner: <span class="t">str</span>, sort: <span class="t">str</span>, desc: <span class="t">bool</span>):
+    <span class="k">if</span> sort <span class="k">not</span> <span class="k">in</span> SORTABLE:
+        sort = <span class="s">&quot;created_at&quot;</span>
+    q = sql.<span class="f">SQL</span>(<span class="s">&quot;SELECT * FROM tasks WHERE owner_id = %s ORDER BY {} {} LIMIT 50&quot;</span>).<span class="f">format</span>(
+        sql.<span class="f">Identifier</span>(sort), sql.<span class="f">SQL</span>(<span class="s">&quot;DESC&quot;</span> <span class="k">if</span> desc <span class="k">else</span> <span class="s">&quot;ASC&quot;</span>)
+    )
+    <span class="k">return</span> db.<span class="f">fetch_all</span>(q, (owner,))</code></pre></div>
+
+<h2 id="repository-postgresql"><a href="#repository-postgresql" class="anchor" aria-hidden="true">#</a>Repository PostgreSQL</h2>
+<div class="code"><div class="code-h"><span>migrations/001_tasks.sql</span><button class="copy" type="button">Sao chép</button></div><pre><code><span class="k">CREATE</span> <span class="k">TABLE</span> <span class="k">IF</span> <span class="k">NOT</span> <span class="k">EXISTS</span> tasks (
+    id          <span class="t">BIGINT</span> GENERATED ALWAYS <span class="k">AS</span> IDENTITY <span class="k">PRIMARY</span> <span class="k">KEY</span>,
+    owner_id    <span class="t">UUID</span>        <span class="k">NOT</span> <span class="k">NULL</span>,                     <span class="c">-- sub của Cognito</span>
+    title       <span class="t">TEXT</span>        <span class="k">NOT</span> <span class="k">NULL</span> <span class="k">CHECK</span> (length(title) <span class="k">BETWEEN</span> <span class="n">1</span> <span class="k">AND</span> <span class="n">200</span>),
+    description <span class="t">TEXT</span>,
+    status      <span class="t">TEXT</span>        <span class="k">NOT</span> <span class="k">NULL</span> <span class="k">DEFAULT</span> <span class="s">'todo'</span> <span class="k">CHECK</span> (status <span class="k">IN</span> (<span class="s">'todo'</span>, <span class="s">'doing'</span>, <span class="s">'done'</span>)),
+    due_date    <span class="t">DATE</span>,
+    created_at  <span class="t">TIMESTAMPTZ</span> <span class="k">NOT</span> <span class="k">NULL</span> <span class="k">DEFAULT</span> <span class="k">now</span>(),
+    updated_at  <span class="t">TIMESTAMPTZ</span> <span class="k">NOT</span> <span class="k">NULL</span> <span class="k">DEFAULT</span> <span class="k">now</span>()
+);
+<span class="k">CREATE</span> <span class="k">INDEX</span> <span class="k">IF</span> <span class="k">NOT</span> <span class="k">EXISTS</span> tasks_owner_created_idx <span class="k">ON</span> tasks (owner_id, created_at <span class="k">DESC</span>);</code></pre></div>
+<div class="code"><div class="code-h"><span>src/repositories/pg_task_repo.py</span><button class="copy" type="button">Sao chép</button></div><pre><code><span class="k">import</span> db
+
+COLUMNS = <span class="s">&quot;id, owner_id, title, description, status, due_date, created_at, updated_at&quot;</span>
+UPDATABLE = (<span class="s">&quot;title&quot;</span>, <span class="s">&quot;description&quot;</span>, <span class="s">&quot;status&quot;</span>, <span class="s">&quot;due_date&quot;</span>)
+
+
+<span class="k">class</span> PgTaskRepo:
+    <span class="k">def</span> <span class="f">list_by_owner</span>(<span class="b">self</span>, owner_id: <span class="t">str</span>, status: <span class="t">str</span> | <span class="k">None</span>, limit: <span class="t">int</span>, offset: <span class="t">int</span>) -&gt; <span class="t">list</span>[<span class="t">dict</span>]:
+        <span class="k">return</span> db.<span class="f">fetch_all</span>(
+            <span class="s">f&quot;&quot;&quot;SELECT {COLUMNS} FROM tasks
+                WHERE owner_id = %(owner)s AND (%(status)s::text IS NULL OR status = %(status)s)
+                ORDER BY created_at DESC, id DESC
+                LIMIT %(limit)s OFFSET %(offset)s&quot;&quot;&quot;</span>,
+            {<span class="s">&quot;owner&quot;</span>: owner_id, <span class="s">&quot;status&quot;</span>: status, <span class="s">&quot;limit&quot;</span>: limit, <span class="s">&quot;offset&quot;</span>: offset},
+        )
+
+    <span class="k">def</span> <span class="f">get</span>(<span class="b">self</span>, task_id: <span class="t">int</span>) -&gt; <span class="t">dict</span> | <span class="k">None</span>:
+        <span class="k">return</span> db.<span class="f">fetch_one</span>(<span class="s">f&quot;SELECT {COLUMNS} FROM tasks WHERE id = %s&quot;</span>, (task_id,))
+
+    <span class="k">def</span> <span class="f">insert</span>(<span class="b">self</span>, owner_id: <span class="t">str</span>, data: <span class="t">dict</span>) -&gt; <span class="t">dict</span>:
+        <span class="k">return</span> db.<span class="f">fetch_one</span>(
+            <span class="s">f&quot;&quot;&quot;INSERT INTO tasks (owner_id, title, description, due_date)
+                VALUES (%(owner)s, %(title)s, %(description)s, %(due_date)s)
+                RETURNING {COLUMNS}&quot;&quot;&quot;</span>,
+            {<span class="s">&quot;owner&quot;</span>: owner_id, **{k: data.<span class="f">get</span>(k) <span class="k">for</span> k <span class="k">in</span> (<span class="s">&quot;title&quot;</span>, <span class="s">&quot;description&quot;</span>, <span class="s">&quot;due_date&quot;</span>)}},
+        )
+
+    <span class="k">def</span> <span class="f">update</span>(<span class="b">self</span>, task_id: <span class="t">int</span>, data: <span class="t">dict</span>) -&gt; <span class="t">dict</span>:
+        fields = [k <span class="k">for</span> k <span class="k">in</span> data <span class="k">if</span> k <span class="k">in</span> UPDATABLE]      <span class="c"># chỉ cột cho phép, tên cột không đến từ người dùng</span>
+        <span class="k">if</span> <span class="k">not</span> fields:
+            <span class="k">return</span> <span class="b">self</span>.<span class="f">get</span>(task_id)
+        sets = <span class="s">&quot;, &quot;</span>.<span class="f">join</span>(<span class="s">f&quot;{k} = %({k})s&quot;</span> <span class="k">for</span> k <span class="k">in</span> fields)
+        <span class="k">return</span> db.<span class="f">fetch_one</span>(
+            <span class="s">f&quot;UPDATE tasks SET {sets}, updated_at = now() WHERE id = %(id)s RETURNING {COLUMNS}&quot;</span>,
+            {**{k: data[k] <span class="k">for</span> k <span class="k">in</span> fields}, <span class="s">&quot;id&quot;</span>: task_id},
+        )
+
+    <span class="k">def</span> <span class="f">delete</span>(<span class="b">self</span>, task_id: <span class="t">int</span>) -&gt; <span class="k">None</span>:
+        db.<span class="f">execute</span>(<span class="s">&quot;DELETE FROM tasks WHERE id = %s&quot;</span>, (task_id,))</code></pre></div>
+<p>Thay <code>MemoryTaskRepo()</code> bằng <code>PgTaskRepo()</code> trong <code>app.py</code> là API ở bài 7 đọc ghi RDS thật. Service và route không đổi một dòng nào: đó là lợi ích của việc tách tầng.</p>
+<aside class="tip"><p>Câu <code>f"... {sets} ..."</code> ở hàm <code>update</code> vẫn an toàn vì <code>sets</code> chỉ chứa tên cột lấy từ hằng <code>UPDATABLE</code>. Giá trị vẫn đi qua tham số. Đây là ranh giới cần giữ: f-string chỉ dùng cho thứ bạn kiểm soát.</p></aside>
+
+<h2 id="transaction-nhieu-lenh-hoac-tat-ca-hoac-khong-gi-ca"><a href="#transaction-nhieu-lenh-hoac-tat-ca-hoac-khong-gi-ca" class="anchor" aria-hidden="true">#</a>Transaction: nhiều lệnh, hoặc tất cả hoặc không gì cả</h2>
+<p>Ví dụ chuyển công việc sang dự án khác và ghi lịch sử. Nếu lệnh thứ hai lỗi, lệnh thứ nhất phải được huỷ.</p>
+<div class="code"><div class="code-h"><span>Python</span><button class="copy" type="button">Sao chép</button></div><pre><code><span class="k">from</span> psycopg.types.json <span class="k">import</span> Jsonb
+
+<span class="k">from</span> db <span class="k">import</span> get_conn
+
+
+<span class="k">def</span> <span class="f">move_task</span>(task_id: <span class="t">int</span>, to_project: <span class="t">int</span>, actor: <span class="t">str</span>) -&gt; <span class="k">None</span>:
+    conn = <span class="f">get_conn</span>()
+    <span class="k">with</span> conn.<span class="f">transaction</span>():                     <span class="c"># BEGIN ... COMMIT, có exception thì ROLLBACK</span>
+        task = conn.<span class="f">execute</span>(
+            <span class="s">&quot;SELECT id, project_id FROM tasks WHERE id = %s FOR UPDATE&quot;</span>,   <span class="c"># khoá dòng tới hết transaction</span>
+            (task_id,),
+        ).<span class="f">fetchone</span>()
+        <span class="k">if</span> task <span class="k">is</span> <span class="k">None</span>:
+            <span class="k">raise</span> <span class="f">LookupError</span>(<span class="s">&quot;Không có công việc&quot;</span>)
+        conn.<span class="f">execute</span>(<span class="s">&quot;UPDATE tasks SET project_id = %s WHERE id = %s&quot;</span>, (to_project, task_id))
+        conn.<span class="f">execute</span>(
+            <span class="s">&quot;INSERT INTO task_history (task_id, action, actor, detail) VALUES (%s, 'move', %s, %s)&quot;</span>,
+            (task_id, actor, <span class="f">Jsonb</span>({<span class="s">&quot;from&quot;</span>: task[<span class="s">&quot;project_id&quot;</span>], <span class="s">&quot;to&quot;</span>: to_project})),
+        )</code></pre></div>
+<h3>Bắt lỗi ràng buộc thành lỗi nghiệp vụ</h3>
+<div class="code"><div class="code-h"><span>Python</span><button class="copy" type="button">Sao chép</button></div><pre><code><span class="k">from</span> psycopg <span class="k">import</span> errors
+
+<span class="k">from</span> core.errors <span class="k">import</span> Conflict, AppError
+
+
+<span class="k">def</span> <span class="f">create_project</span>(owner: <span class="t">str</span>, name: <span class="t">str</span>) -&gt; <span class="t">dict</span>:
+    <span class="k">try</span>:
+        <span class="k">return</span> db.<span class="f">fetch_one</span>(
+            <span class="s">&quot;INSERT INTO projects (owner_id, name) VALUES (%s, %s) RETURNING id, name&quot;</span>, (owner, name)
+        )
+    <span class="k">except</span> errors.UniqueViolation:
+        <span class="k">raise</span> <span class="f">Conflict</span>(<span class="s">f&quot;Bạn đã có dự án tên '{name}'&quot;</span>)
+    <span class="k">except</span> errors.ForeignKeyViolation:
+        <span class="k">raise</span> <span class="f">AppError</span>(<span class="s">&quot;Dữ liệu tham chiếu không tồn tại&quot;</span>)
+    <span class="k">except</span> errors.CheckViolation <span class="k">as</span> e:
+        <span class="k">raise</span> <span class="f">AppError</span>(<span class="s">f&quot;Dữ liệu không hợp lệ: {e.diag.constraint_name}&quot;</span>)</code></pre></div>
+
+<h2 id="phan-trang"><a href="#phan-trang" class="anchor" aria-hidden="true">#</a>Phân trang</h2>
+<table>
+<tr><th>Kiểu</th><th>SQL</th><th>Dùng khi</th></tr>
+<tr><td>Offset</td><td><code>LIMIT 20 OFFSET 40</code></td><td>Bảng nhỏ / vừa, cần nhảy tới trang số N. Trang càng sâu càng chậm</td></tr>
+<tr><td>Keyset (cursor)</td><td><code>WHERE (created_at, id) &lt; (%s, %s) ORDER BY created_at DESC, id DESC LIMIT 20</code></td><td>Danh sách dài, cuộn vô hạn. Nhanh đều ở mọi trang</td></tr>
+</table>
+<div class="code"><div class="code-h"><span>Python</span><button class="copy" type="button">Sao chép</button></div><pre><code><span class="k">import</span> base64
+<span class="k">import</span> json
+
+
+<span class="k">def</span> <span class="f">list_page</span>(owner: <span class="t">str</span>, cursor: <span class="t">str</span> | <span class="k">None</span>, size: <span class="t">int</span> = <span class="n">20</span>) -&gt; <span class="t">dict</span>:
+    params = {<span class="s">&quot;owner&quot;</span>: owner, <span class="s">&quot;size&quot;</span>: size + <span class="n">1</span>}
+    where = <span class="s">&quot;&quot;</span>
+    <span class="k">if</span> cursor:
+        c = json.<span class="f">loads</span>(base64.<span class="f">urlsafe_b64decode</span>(cursor))
+        where = <span class="s">&quot;AND (created_at, id) &lt; (%(c_at)s, %(c_id)s)&quot;</span>
+        params |= {<span class="s">&quot;c_at&quot;</span>: c[<span class="s">&quot;at&quot;</span>], <span class="s">&quot;c_id&quot;</span>: c[<span class="s">&quot;id&quot;</span>]}
+    rows = db.<span class="f">fetch_all</span>(
+        <span class="s">f&quot;SELECT id, title, created_at FROM tasks WHERE owner_id = %(owner)s {where} &quot;</span>
+        <span class="s">&quot;ORDER BY created_at DESC, id DESC LIMIT %(size)s&quot;</span>,
+        params,
+    )
+    next_cursor = <span class="k">None</span>
+    <span class="k">if</span> <span class="b">len</span>(rows) &gt; size:                         <span class="c"># lấy dư một dòng để biết còn trang sau không</span>
+        rows = rows[:size]
+        last = rows[-<span class="n">1</span>]
+        next_cursor = base64.<span class="f">urlsafe_b64encode</span>(
+            json.<span class="f">dumps</span>({<span class="s">&quot;at&quot;</span>: last[<span class="s">&quot;created_at&quot;</span>].<span class="f">isoformat</span>(), <span class="s">&quot;id&quot;</span>: last[<span class="s">&quot;id&quot;</span>]}).<span class="f">encode</span>()
+        ).<span class="f">decode</span>()
+    <span class="k">return</span> {<span class="s">&quot;items&quot;</span>: rows, <span class="s">&quot;nextCursor&quot;</span>: next_cursor}</code></pre></div>
+
+<h2 id="gioi-han-thoi-gian-truy-van"><a href="#gioi-han-thoi-gian-truy-van" class="anchor" aria-hidden="true">#</a>Giới hạn thời gian truy vấn</h2>
+<p>Một truy vấn chạy 60 giây vẫn giữ kết nối và CPU database dù API Gateway đã trả 504 sau 29 giây. Đặt trần ở mức user database (không cần <code>SET</code> trong code, tránh pinning khi dùng RDS Proxy):</p>
+<div class="code"><div class="code-h"><span>SQL</span><button class="copy" type="button">Sao chép</button></div><pre><code><span class="k">ALTER</span> ROLE app_user <span class="k">SET</span> statement_timeout = <span class="s">'10s'</span>;
+<span class="k">ALTER</span> ROLE app_user <span class="k">SET</span> idle_in_transaction_session_timeout = <span class="s">'30s'</span>;</code></pre></div>
+
+<h2 id="iam-authentication-khong-can-mat-khau"><a href="#iam-authentication-khong-can-mat-khau" class="anchor" aria-hidden="true">#</a>IAM authentication (không cần mật khẩu)</h2>
+<p>Khi bật IAM auth trên RDS / RDS Proxy, Lambda xin một token tạm (hạn 15 phút) bằng quyền IAM và dùng nó làm mật khẩu:</p>
+<div class="code"><div class="code-h"><span>Python</span><button class="copy" type="button">Sao chép</button></div><pre><code><span class="k">import</span> boto3
+
+rds = boto3.<span class="f">client</span>(<span class="s">&quot;rds&quot;</span>)
+
+
+<span class="k">def</span> <span class="f">_connect_iam</span>():
+    token = rds.<span class="f">generate_db_auth_token</span>(DBHostname=DB_HOST, Port=DB_PORT, DBUsername=<span class="s">&quot;app_user&quot;</span>)
+    <span class="k">return</span> psycopg.<span class="f">connect</span>(host=DB_HOST, port=DB_PORT, dbname=DB_NAME, user=<span class="s">&quot;app_user&quot;</span>,
+                           password=token, sslmode=<span class="s">&quot;require&quot;</span>, autocommit=<span class="k">True</span>, row_factory=dict_row)</code></pre></div>
+<p>Execution role cần quyền <code>rds-db:connect</code> trên <code>arn:aws:rds-db:region:tài-khoản:dbuser:&lt;resource-id&gt;/app_user</code>, và trong database: <code>GRANT rds_iam TO app_user;</code>.</p>
+
+<h2 id="mysql-voi-pymysql"><a href="#mysql-voi-pymysql" class="anchor" aria-hidden="true">#</a>MySQL với PyMySQL</h2>
+<div class="code"><div class="code-h"><span>src/db_mysql.py</span><button class="copy" type="button">Sao chép</button></div><pre><code><span class="k">import</span> os
+
+<span class="k">import</span> pymysql
+<span class="k">import</span> pymysql.cursors
+
+_conn = <span class="k">None</span>
+
+
+<span class="k">def</span> <span class="f">get_conn</span>():
+    <span class="k">global</span> _conn
+    <span class="k">if</span> _conn <span class="k">is</span> <span class="k">None</span> <span class="k">or</span> <span class="k">not</span> _conn.<span class="b">open</span>:
+        _conn = pymysql.<span class="f">connect</span>(
+            host=os.environ[<span class="s">&quot;DB_HOST&quot;</span>], user=os.environ[<span class="s">&quot;DB_USER&quot;</span>], password=os.environ[<span class="s">&quot;DB_PASSWORD&quot;</span>],
+            database=os.environ[<span class="s">&quot;DB_NAME&quot;</span>], connect_timeout=<span class="n">5</span>, autocommit=<span class="k">True</span>,
+            cursorclass=pymysql.cursors.DictCursor, charset=<span class="s">&quot;utf8mb4&quot;</span>,
+        )
+    <span class="k">else</span>:
+        _conn.<span class="f">ping</span>(reconnect=<span class="k">True</span>)          <span class="c"># kết nối lại nếu MySQL đã đóng vì nhàn rỗi</span>
+    <span class="k">return</span> _conn
+
+
+<span class="k">def</span> <span class="f">fetch_all</span>(sql, params=()):
+    <span class="k">with</span> <span class="f">get_conn</span>().<span class="f">cursor</span>() <span class="k">as</span> cur:
+        cur.<span class="f">execute</span>(sql, params)             <span class="c"># cũng dùng %s</span>
+        <span class="k">return</span> cur.<span class="f">fetchall</span>()</code></pre></div>
+<p>Khác PostgreSQL: không có <code>RETURNING</code> (dùng <code>cur.lastrowid</code>), kiểu chuỗi phải là <code>utf8mb4</code> để lưu emoji và đủ ký tự tiếng Việt.</p>
+
+<h2 id="chay-thu-o-may-voi-database-that"><a href="#chay-thu-o-may-voi-database-that" class="anchor" aria-hidden="true">#</a>Chạy thử ở máy với database thật</h2>
+<p>Khi đã mở được đường hầm tới RDS (bài tiếp theo) hoặc chạy Postgres bằng Docker, bạn gọi handler trực tiếp:</p>
+<div class="code"><div class="code-h"><span>PowerShell (Windows)</span><button class="copy" type="button">Sao chép</button></div><pre><code>$env:DB_HOST = <span class="s">&quot;localhost&quot;</span>; $env:DB_PORT = <span class="s">&quot;15432&quot;</span>; $env:DB_NAME = <span class="s">&quot;appdb&quot;</span>
+$env:DB_SECRET_ARN = <span class="s">&quot;arn:aws:secretsmanager:ap-southeast-1:111111111111:secret:rds!db-1234-AbCd&quot;</span>
+$env:AWS_PROFILE = <span class="s">&quot;duan-dev&quot;</span>
+<span class="k">cd</span> src
+<span class="k">python</span> -c <span class="s">&quot;import json, app; print(app.handler(json.load(open('../tests/events/list_tasks.json')), None))&quot;</span></code></pre></div>
+
+<div class="quiz"><p class="qq"><b>Câu hỏi nhanh.</b> Câu nào an toàn trước SQL injection?</p><div class="qo"><button type="button" class="opt">db.execute(f"SELECT * FROM tasks WHERE title = '{q}'")</button><button type="button" class="opt">db.execute("SELECT * FROM tasks WHERE title = '%s'" % q)</button><button type="button" class="opt" data-ok>db.execute("SELECT * FROM tasks WHERE title = %s", (q,))</button><button type="button" class="opt">db.execute("SELECT * FROM tasks WHERE title = '" + q.replace("'", "") + "'")</button></div><p class="why" hidden>Chỉ cách truyền tham số riêng cho driver là an toàn. Tự lọc ký tự luôn có kẽ hở.</p></div>
+<div class="quiz"><p class="qq"><b>Câu hỏi nhanh.</b> Vì sao đặt connect_timeout=5 khi kết nối?</p><div class="qo"><button type="button" class="opt" data-ok>Để khi mạng sai cấu hình, hàm báo lỗi kết nối rõ ràng sau 5 giây thay vì treo tới hết timeout của Lambda</button><button type="button" class="opt">Để kết nối nhanh hơn</button><button type="button" class="opt">Vì RDS yêu cầu</button><button type="button" class="opt">Để tiết kiệm kết nối</button></div><p class="why" hidden>Lỗi "connection timeout expired" trong log chỉ thẳng vào vấn đề mạng. "Task timed out" thì bạn phải đoán.</p></div>
+
+<details class="ex"><summary>Bảng projects và API dự án</summary>
+<p>Viết migration và repository cho bảng <code>projects</code> (<code>id</code>, <code>owner_id</code>, <code>name</code> duy nhất theo từng owner, <code>created_at</code>), thêm cột <code>project_id</code> vào <code>tasks</code> (khoá ngoại, xoá dự án thì đặt <code>NULL</code>). Viết hàm service <code>delete_project</code> chạy trong transaction: chuyển mọi task của dự án về <code>NULL</code> rồi xoá dự án, trả về số task bị ảnh hưởng.</p>
+<details class="sol"><summary>Lời giải</summary>
+<div class="code"><div class="code-h"><span>SQL</span><button class="copy" type="button">Sao chép</button></div><pre><code><span class="k">CREATE</span> <span class="k">TABLE</span> projects (
+    id         <span class="t">BIGINT</span> GENERATED ALWAYS <span class="k">AS</span> IDENTITY <span class="k">PRIMARY</span> <span class="k">KEY</span>,
+    owner_id   <span class="t">UUID</span> <span class="k">NOT</span> <span class="k">NULL</span>,
+    name       <span class="t">TEXT</span> <span class="k">NOT</span> <span class="k">NULL</span> <span class="k">CHECK</span> (length(name) <span class="k">BETWEEN</span> <span class="n">1</span> <span class="k">AND</span> <span class="n">100</span>),
+    created_at <span class="t">TIMESTAMPTZ</span> <span class="k">NOT</span> <span class="k">NULL</span> <span class="k">DEFAULT</span> <span class="k">now</span>(),
+    <span class="k">UNIQUE</span> (owner_id, name)
+);
+<span class="k">ALTER</span> <span class="k">TABLE</span> tasks <span class="k">ADD</span> <span class="k">COLUMN</span> project_id <span class="t">BIGINT</span> <span class="k">REFERENCES</span> projects(id) <span class="k">ON</span> <span class="k">DELETE</span> <span class="k">SET</span> <span class="k">NULL</span>;
+<span class="k">CREATE</span> <span class="k">INDEX</span> tasks_project_idx <span class="k">ON</span> tasks (project_id);</code></pre></div>
+<div class="code"><div class="code-h"><span>Python</span><button class="copy" type="button">Sao chép</button></div><pre><code><span class="k">def</span> <span class="f">delete_project</span>(project_id: <span class="t">int</span>, owner: <span class="t">str</span>) -&gt; <span class="t">int</span>:
+    conn = <span class="f">get_conn</span>()
+    <span class="k">with</span> conn.<span class="f">transaction</span>():
+        p = conn.<span class="f">execute</span>(<span class="s">&quot;SELECT id FROM projects WHERE id = %s AND owner_id = %s FOR UPDATE&quot;</span>,
+                         (project_id, owner)).<span class="f">fetchone</span>()
+        <span class="k">if</span> <span class="k">not</span> p:
+            <span class="k">raise</span> <span class="f">NotFound</span>(<span class="s">&quot;Không có dự án&quot;</span>)
+        n = conn.<span class="f">execute</span>(<span class="s">&quot;UPDATE tasks SET project_id = NULL WHERE project_id = %s&quot;</span>, (project_id,)).rowcount
+        conn.<span class="f">execute</span>(<span class="s">&quot;DELETE FROM projects WHERE id = %s&quot;</span>, (project_id,))
+        <span class="k">return</span> n</code></pre></div>
+<p><code>ON DELETE SET NULL</code> đã tự làm việc cập nhật task, nhưng làm tường minh trong transaction cho phép trả về số task bị ảnh hưởng và ghi lịch sử nếu cần.</p>
+</details>
+</details>
+</div>
   <div class="done-box"><button class="done-btn" type="button" data-slug="python-postgres">Đánh dấu đã học xong bài này</button></div>
   <nav class="pn"><a class="prev" href="vpc-rds.html"><small>Bài trước</small>Mạng cho RDS: VPC, security group, Lambda trong VPC</a><a class="next" href="rds-tu-windows.html"><small>Bài tiếp theo</small>Kết nối RDS từ máy Windows</a></nav>
 </article></main>
-  
+  <nav class="toc" aria-label="Trong bài này"><div class="toc-h">Trong bài này</div><a href="#chon-driver">Chọn driver</a><a href="#module-db-py-mot-ket-noi-moi-moi-truong">Module db.py: một kết nối mỗi môi trường</a><a href="#truy-van-co-tham-so-khong-bao-gio-ghep-chuoi">Truy vấn có tham số: không bao giờ ghép chuỗi</a><a href="#repository-postgresql">Repository PostgreSQL</a><a href="#transaction-nhieu-lenh-hoac-tat-ca-hoac-khong-gi-ca">Transaction: nhiều lệnh, hoặc tất cả hoặc không gì cả</a><a href="#phan-trang">Phân trang</a><a href="#gioi-han-thoi-gian-truy-van">Giới hạn thời gian truy vấn</a><a href="#iam-authentication-khong-can-mat-khau">IAM authentication (không cần mật khẩu)</a><a href="#mysql-voi-pymysql">MySQL với PyMySQL</a><a href="#chay-thu-o-may-voi-database-that">Chạy thử ở máy với database thật</a></nav>
 </div>
 </body>
 </html>

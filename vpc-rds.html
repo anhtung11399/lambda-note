@@ -35,11 +35,140 @@
     <p class="lead">VPC, subnet public / private, security group, vì sao Lambda phải vào VPC để gặp RDS, NAT và VPC endpoint, RDS Proxy, Secrets Manager.</p>
     <div class="goals"><b>Học xong bài này bạn sẽ:</b><ul><li>Đọc được sơ đồ mạng của dự án</li><li>Cấu hình Lambda vào VPC và nối được RDS</li><li>Gỡ lỗi timeout khi kết nối database</li></ul></div>
   </header>
-  <div class="prose"><p>Bài này đang được viết.</p></div>
+  <div class="prose"><h2 id="vi-sao-phai-hoc-mang"><a href="#vi-sao-phai-hoc-mang" class="anchor" aria-hidden="true">#</a>Vì sao phải học mạng</h2>
+<p>Lỗi số một khi làm Lambda + RDS không nằm ở Python hay SQL, mà ở <b>mạng</b>: Lambda chờ 10 giây rồi báo <code>Task timed out</code>, không có thông báo lỗi nào khác. Nguyên nhân gần như luôn là Lambda không "nhìn thấy" RDS. Hiểu bài này, bạn tự gỡ được loại lỗi đó trong vài phút.</p>
+
+<h2 id="vpc-trong-5-phut"><a href="#vpc-trong-5-phut" class="anchor" aria-hidden="true">#</a>VPC trong 5 phút</h2>
+<p><b>VPC</b> (Virtual Private Cloud) là mạng riêng của bạn trong AWS, với dải địa chỉ IP riêng như <code>10.0.0.0/16</code>.</p>
+<table>
+<tr><th>Khái niệm</th><th>Là gì</th></tr>
+<tr><td><b>Subnet</b></td><td>Một phần dải IP của VPC, nằm trong <b>một</b> Availability Zone (AZ, một trung tâm dữ liệu). Ví dụ <code>10.0.1.0/24</code> ở AZ a</td></tr>
+<tr><td><b>Public subnet</b></td><td>Subnet có đường ra Internet Gateway. Máy trong đó có IP công khai thì ra vào Internet được</td></tr>
+<tr><td><b>Private subnet</b></td><td>Không có đường trực tiếp ra Internet. Database, Lambda đặt ở đây</td></tr>
+<tr><td><b>Internet Gateway (IGW)</b></td><td>Cổng nối VPC với Internet</td></tr>
+<tr><td><b>NAT Gateway</b></td><td>Cho máy trong private subnet đi <b>ra</b> Internet (gọi API bên ngoài) mà Internet không gọi <b>vào</b> được. Tốn khoảng 30 đến 45 USD mỗi tháng mỗi cái, cộng phí dữ liệu</td></tr>
+<tr><td><b>Route table</b></td><td>Bảng chỉ đường của subnet: đi IGW, đi NAT, hay chỉ nội bộ</td></tr>
+<tr><td><b>Security group (SG)</b></td><td>Tường lửa gắn vào từng tài nguyên (RDS, Lambda, EC2). Ghi luật "cho phép vào từ đâu, cổng nào"</td></tr>
+<tr><td><b>VPC endpoint</b></td><td>Đường riêng từ VPC tới dịch vụ AWS (S3, Secrets Manager...) không cần qua Internet / NAT</td></tr>
+</table>
+<figure class="dg arch"><svg viewBox="0 0 900 420" style="min-width:640px;max-width:900px" role="img" aria-label="Sơ đồ mạng chuẩn cho Lambda + RDS: mọi thứ quan trọng nằm trong private subnet ở hai AZ"><g class="ag ag-cloud"><rect x="10" y="10" width="880" height="400" rx="14"/><text x="20" y="28" class="ag-t">Region ap-southeast-1</text></g><g class="ag ag-vpc"><rect x="30" y="40" width="840" height="360" rx="8"/><text x="40" y="58" class="ag-t">VPC 10.0.0.0/16</text></g><g class="ag ag-az"><rect x="50" y="70" width="390" height="320" rx="8"/><text x="60" y="88" class="ag-t">AZ a</text></g><g class="ag ag-az"><rect x="460" y="70" width="390" height="320" rx="8"/><text x="470" y="88" class="ag-t">AZ b</text></g><g class="ag ag-public"><rect x="70" y="100" width="350" height="80" rx="8"/><text x="80" y="118" class="ag-t">Public subnet 10.0.0.0/24</text></g><g class="ag ag-private"><rect x="70" y="200" width="350" height="180" rx="8"/><text x="80" y="218" class="ag-t">Private subnet 10.0.10.0/24</text></g><g class="ag ag-public"><rect x="480" y="100" width="350" height="80" rx="8"/><text x="490" y="118" class="ag-t">Public subnet 10.0.1.0/24</text></g><g class="ag ag-private"><rect x="480" y="200" width="350" height="180" rx="8"/><text x="490" y="218" class="ag-t">Private subnet 10.0.11.0/24</text></g><path d="M166.0 280.0 L314.0 280.0" class="ae" marker-end="url(#ar)"/><path d="M366.0 280.0 L734.0 280.0" class="ae ds" marker-end="url(#ar)"/><path d="M140.0 254.0 L140.0 212.5 L250.0 212.5 L250.0 203.0" class="ae ds" marker-end="url(#ar)"/><g class="an an-nw"><rect x="228" y="123" width="44" height="44" rx="9"/><text x="250" y="149.5" text-anchor="middle" class="an-i" style="font-size:13px">NAT</text><text x="250" y="183" text-anchor="middle" class="an-l">NAT Gateway</text><text x="250" y="197" text-anchor="middle" class="an-s">(không bắt buộc)</text></g><g class="an an-cp"><rect x="118" y="258" width="44" height="44" rx="9"/><text x="140" y="284.5" text-anchor="middle" class="an-i" style="font-size:13px">λ</text><text x="140" y="318" text-anchor="middle" class="an-l">Lambda ENI</text><text x="140" y="332" text-anchor="middle" class="an-s">sg-lambda</text></g><g class="an an-db"><rect x="318" y="258" width="44" height="44" rx="9"/><text x="340" y="284.5" text-anchor="middle" class="an-i" style="font-size:13px">RDS</text><text x="340" y="318" text-anchor="middle" class="an-l">RDS primary</text><text x="340" y="332" text-anchor="middle" class="an-s">sg-rds :5432</text></g><g class="an an-cp"><rect x="538" y="258" width="44" height="44" rx="9"/><text x="560" y="284.5" text-anchor="middle" class="an-i" style="font-size:13px">λ</text><text x="560" y="318" text-anchor="middle" class="an-l">Lambda ENI</text><text x="560" y="332" text-anchor="middle" class="an-s">sg-lambda</text></g><g class="an an-db"><rect x="738" y="258" width="44" height="44" rx="9"/><text x="760" y="284.5" text-anchor="middle" class="an-i" style="font-size:13px">RDS</text><text x="760" y="318" text-anchor="middle" class="an-l">RDS standby</text><text x="760" y="332" text-anchor="middle" class="an-s">Multi-AZ</text></g><g class="an an-nw"><rect x="628" y="123" width="44" height="44" rx="9"/><text x="650" y="149.5" text-anchor="middle" class="an-i" style="font-size:11px">VPCE</text><text x="650" y="183" text-anchor="middle" class="an-l">VPC endpoint</text><text x="650" y="197" text-anchor="middle" class="an-s">Secrets Manager</text></g><g class="ae-lb"><rect x="222.2" y="271.0" width="35.6" height="17" rx="4"/><text x="240.0" y="283.5" text-anchor="middle">5432</text></g><g class="ae-lb"><rect x="522.6" y="271.0" width="54.8" height="17" rx="4"/><text x="550.0" y="283.5" text-anchor="middle">đồng bộ</text></g><g class="ae-lb"><rect x="154.8" y="203.5" width="80.4" height="17" rx="4"/><text x="195.0" y="216.0" text-anchor="middle">ra Internet</text></g></svg><figcaption>Sơ đồ mạng chuẩn cho Lambda + RDS: mọi thứ quan trọng nằm trong private subnet ở hai AZ</figcaption></figure>
+
+<h2 id="security-group-luat-quan-trong-nhat"><a href="#security-group-luat-quan-trong-nhat" class="anchor" aria-hidden="true">#</a>Security group: luật quan trọng nhất</h2>
+<p>Security group <b>chặn mọi chiều vào</b> theo mặc định và cho phép mọi chiều ra. Nó có <b>trạng thái</b> (stateful): kết nối đã được phép đi ra thì phản hồi được phép quay về.</p>
+<p>Mẫu chuẩn: tạo hai security group, rồi cho RDS nhận kết nối <b>từ security group của Lambda</b> (không phải từ dải IP):</p>
+<table>
+<tr><th>Security group</th><th>Inbound (chiều vào)</th><th>Outbound (chiều ra)</th></tr>
+<tr><td><code>sg-lambda</code> (gắn vào hàm Lambda)</td><td>Không cần luật nào</td><td>Mặc định: tất cả</td></tr>
+<tr><td><code>sg-rds</code> (gắn vào RDS)</td><td>TCP <b>5432</b> (PostgreSQL) hoặc <b>3306</b> (MySQL), source = <code>sg-lambda</code></td><td>Mặc định</td></tr>
+</table>
+<div class="code"><div class="code-h"><span>PowerShell (Windows)</span><button class="copy" type="button">Sao chép</button></div><pre><code><span class="c"># Thêm luật: cho sg-lambda vào cổng 5432 của sg-rds</span>
+<span class="k">aws</span> ec2 authorize-security-group-ingress --group-id sg-0rds1234567890abc `
+  --protocol tcp --port <span class="n">5432</span> --source-group sg-0lambda123456789ab</code></pre></div>
+<aside class="tip"><p>Dùng security group làm nguồn thay vì dải IP vì Lambda có IP thay đổi. Mọi hàm gắn <code>sg-lambda</code>, máy bastion gắn <code>sg-bastion</code> (bài 11), RDS chỉ cần hai luật nguồn là hai SG đó.</p></aside>
+
+<h2 id="dua-lambda-vao-vpc"><a href="#dua-lambda-vao-vpc" class="anchor" aria-hidden="true">#</a>Đưa Lambda vào VPC</h2>
+<p>Mặc định, Lambda chạy trong mạng do AWS quản lý: ra Internet được nhưng không thấy gì trong VPC của bạn. Để gặp RDS, cấu hình hàm với:</p>
+<ul>
+<li><b>Subnets</b>: chọn các <b>private subnet</b>, ít nhất hai AZ để dự phòng.</li>
+<li><b>Security group</b>: <code>sg-lambda</code>.</li>
+<li><b>Quyền</b>: execution role phải có policy <code>AWSLambdaVPCAccessExecutionRole</code> (để Lambda tạo network interface trong VPC).</li>
+</ul>
+<div class="code"><div class="code-h"><span>template.yaml (SAM, đoạn)</span><button class="copy" type="button">Sao chép</button></div><pre><code>TasksFunction:
+  Type: AWS::Serverless::Function
+  Properties:
+    VpcConfig:
+      SubnetIds: [subnet-0aaa1111private, subnet-0bbb2222private]
+      SecurityGroupIds: [sg-0lambda123456789ab]
+    Policies:
+      - AWSLambdaVPCAccessExecutionRole</code></pre></div>
+<p>Lambda dùng ENI (network interface) dùng chung theo cặp subnet + SG, nên gắn vào VPC <b>không còn</b> làm cold start chậm thêm vài giây như những năm trước 2019. Lần đầu cấu hình VPC cho hàm có thể mất vài phút để AWS tạo ENI.</p>
+
+<h3>Cái giá: Lambda trong VPC mất Internet</h3>
+<p>Khi đã vào private subnet, Lambda <b>không ra Internet được nữa</b> (kể cả khi subnet có IGW, vì ENI của Lambda không có IP công khai). Hệ quả: gọi Secrets Manager, S3, Cognito, API bên ngoài đều bị treo tới timeout. Có hai cách giải:</p>
+<table>
+<tr><th>Cách</th><th>Ưu</th><th>Nhược</th></tr>
+<tr><td><b>NAT Gateway</b> trong public subnet, route table của private subnet trỏ <code>0.0.0.0/0</code> tới NAT</td><td>Ra được mọi nơi: API thanh toán, gửi email bên ngoài, mọi dịch vụ AWS</td><td>Khoảng 30 đến 45 USD mỗi tháng mỗi NAT, cộng 0,045 USD mỗi GB dữ liệu</td></tr>
+<tr><td><b>VPC endpoint</b> cho từng dịch vụ AWS cần dùng</td><td>Không qua Internet, an toàn hơn. S3 và DynamoDB có <b>gateway endpoint miễn phí</b></td><td>Interface endpoint (Secrets Manager, SQS, SSM...) tốn khoảng 7 đến 10 USD mỗi tháng mỗi endpoint mỗi AZ. Không ra được API bên ngoài AWS</td></tr>
+</table>
+<aside class="real"><p>Mẫu hay gặp: hàm API (cần RDS) ở trong VPC, chỉ dùng VPC endpoint cho Secrets Manager. Việc cần gọi Internet (gửi email qua dịch vụ bên ngoài, gọi webhook) tách sang hàm khác <b>không</b> gắn VPC, giao tiếp qua SQS. Một số dự án nhỏ thì đơn giản dùng một NAT Gateway.</p></aside>
+
+<h2 id="tao-rds-postgresql-de-thuc-hanh"><a href="#tao-rds-postgresql-de-thuc-hanh" class="anchor" aria-hidden="true">#</a>Tạo RDS PostgreSQL để thực hành</h2>
+<ol class="steps">
+<li>Console, <b>RDS</b>, <b>Create database</b>, chọn <b>Standard create</b>, Engine <b>PostgreSQL</b> (phiên bản mới nhất có sẵn).</li>
+<li>Templates: <b>Free tier</b> (nếu tài khoản còn free tier) hoặc <b>Dev/Test</b>. DB instance identifier: <code>hoc-lambda-db</code>.</li>
+<li>Credentials: Master username <code>postgres</code>. Chọn <b>Managed in AWS Secrets Manager</b>: AWS tự tạo mật khẩu mạnh, cất vào Secrets Manager và tự xoay vòng. Bạn không cần biết mật khẩu.</li>
+<li>Instance: <code>db.t4g.micro</code>. Storage: 20 GB gp3, tắt storage autoscaling cho bài học.</li>
+<li>Connectivity: chọn VPC (VPC mặc định cũng được để học), <b>Public access: No</b>. VPC security group: Create new, tên <code>sg-rds</code>.</li>
+<li>Additional configuration: Initial database name <code>appdb</code>. Tắt backup tự động nếu chỉ để học (production thì luôn bật).</li>
+<li>Create database. Chờ 5 đến 10 phút tới khi trạng thái là <b>Available</b>. Ghi lại <b>Endpoint</b> dạng <code>hoc-lambda-db.cxxxxxxx.ap-southeast-1.rds.amazonaws.com</code>.</li>
+</ol>
+<aside class="warn"><p>RDS tính tiền theo giờ dù không ai dùng. Không học thì <b>Stop</b> (AWS tự bật lại sau 7 ngày) hoặc xoá. <code>db.t4g.micro</code> ngoài free tier khoảng 12 đến 15 USD mỗi tháng.</p></aside>
+
+<h3>Secret mà RDS tạo ra</h3>
+<p>Mở <b>Secrets Manager</b>, bạn thấy secret tên dạng <code>rds!db-1234abcd-...</code>. Nội dung chỉ có username và password:</p>
+<div class="code"><div class="code-h"><span>JSON</span><button class="copy" type="button">Sao chép</button></div><pre><code>{<span class="s">&quot;username&quot;</span>: <span class="s">&quot;postgres&quot;</span>, <span class="s">&quot;password&quot;</span>: <span class="s">&quot;aB3$kLm...dài và ngẫu nhiên&quot;</span>}</code></pre></div>
+<p>Host, cổng, tên database bạn truyền vào Lambda qua biến môi trường. Nhiều dự án tự tạo secret riêng chứa đủ <code>host</code>, <code>port</code>, <code>dbname</code>, <code>username</code>, <code>password</code> (đây cũng là định dạng RDS Proxy cần).</p>
+
+<h2 id="ket-noi-db-trong-lambda-ton-tai-nguyen-ra-sao"><a href="#ket-noi-db-trong-lambda-ton-tai-nguyen-ra-sao" class="anchor" aria-hidden="true">#</a>Kết nối DB trong Lambda tốn tài nguyên ra sao</h2>
+<p>PostgreSQL tạo một <b>tiến trình</b> cho mỗi kết nối, mỗi tiến trình tốn vài MB RAM. Số kết nối tối đa (<code>max_connections</code>) phụ thuộc RAM của instance: <code>db.t4g.micro</code> (1 GB) chỉ khoảng <b>80 đến 110</b> kết nối, <code>db.t4g.medium</code> (4 GB) khoảng 400.</p>
+<p>Mỗi môi trường Lambda đang sống giữ một kết nối. 200 môi trường đồng thời (giờ cao điểm, hoặc một vòng lặp gọi API ở FE bị lỗi) là 200 kết nối, database từ chối với lỗi <code>FATAL: remaining connection slots are reserved</code> hoặc <code>too many connections</code>.</p>
+<figure class="dg"><svg viewBox="0 0 470.72 86" style="min-width:470.72px;max-width:470.72px" role="img" aria-label="Không có proxy: mỗi môi trường Lambda một kết nối"><g class="nd go"><rect x="10" y="10" width="206.4" height="66" rx="10"/><text x="113.2" y="48" class="tt" text-anchor="middle">300 môi trường Lambda</text></g><line x1="218.4" y1="43" x2="316.48" y2="43" class="ln" marker-end="url(#ar)"/><text x="268.44" y="34" class="tl" text-anchor="middle">300 kết nối</text><g class="nd warn"><rect x="320.48" y="10" width="140.24" height="66" rx="10"/><text x="390.6" y="40" class="tt" text-anchor="middle">RDS t4g.micro</text><text x="390.6" y="58" class="ts" text-anchor="middle">tối đa khoảng 100</text></g></svg><figcaption>Không có proxy: mỗi môi trường Lambda một kết nối</figcaption></figure>
+
+<h2 id="rds-proxy-ho-chua-ket-noi-dung-chung"><a href="#rds-proxy-ho-chua-ket-noi-dung-chung" class="anchor" aria-hidden="true">#</a>RDS Proxy: hồ chứa kết nối dùng chung</h2>
+<p><b>RDS Proxy</b> đứng giữa Lambda và RDS, giữ một hồ kết nối nhỏ tới database và cho hàng trăm môi trường Lambda dùng chung.</p>
+<figure class="dg"><svg viewBox="0 0 739.36 86" style="min-width:600px;max-width:739.36px" role="img" aria-label="Có proxy: hàng trăm kết nối từ Lambda được dồn vào vài chục kết nối thật"><g class="nd go"><rect x="10" y="10" width="206.4" height="66" rx="10"/><text x="113.2" y="48" class="tt" text-anchor="middle">300 môi trường Lambda</text></g><line x1="218.4" y1="43" x2="345.6" y2="43" class="ln" marker-end="url(#ar)"/><text x="283" y="34" class="tl" text-anchor="middle">300 kết nối nhẹ</text><g class="nd q"><rect x="349.6" y="10" width="116" height="66" rx="10"/><text x="407.6" y="40" class="tt" text-anchor="middle">RDS Proxy</text><text x="407.6" y="58" class="ts" text-anchor="middle">pool</text></g><line x1="467.6" y1="43" x2="609.36" y2="43" class="ln" marker-end="url(#ar)"/><text x="539.48" y="34" class="tl" text-anchor="middle">khoảng 20 kết nối</text><g class="nd db"><rect x="613.36" y="10" width="116" height="66" rx="10"/><text x="671.36" y="48" class="tt" text-anchor="middle">RDS</text></g></svg><figcaption>Có proxy: hàng trăm kết nối từ Lambda được dồn vào vài chục kết nối thật</figcaption></figure>
+<ul>
+<li>Lambda kết nối tới <b>endpoint của proxy</b> thay cho endpoint của RDS, mọi thứ khác giữ nguyên.</li>
+<li>Proxy đọc thông tin đăng nhập từ <b>Secrets Manager</b>. Có thể bật <b>IAM authentication</b>: Lambda kết nối bằng token tạm thay vì mật khẩu.</li>
+<li>Khi RDS failover (chuyển sang bản dự phòng), proxy giữ kết nối từ phía Lambda, thời gian gián đoạn ngắn hơn nhiều.</li>
+<li>Giá: tính theo vCPU của instance RDS, khoảng 0,015 USD mỗi vCPU-giờ, tối thiểu 2 vCPU (khoảng 22 USD mỗi tháng).</li>
+</ul>
+<aside class="warn"><p><b>Pinning</b>: nếu code dùng thứ gắn trạng thái vào kết nối (câu lệnh <code>SET</code> phiên, bảng tạm, advisory lock, prepared statement ở một số driver), proxy phải "ghim" kết nối đó cho một client, mất tác dụng chia sẻ. Xem metric <code>DatabaseConnectionsCurrentlySessionPinned</code>. Tránh <code>SET</code> trong code, đặt cấu hình ở parameter group.</p></aside>
+<p>Không dùng proxy (dự án nhỏ, chi phí thấp) thì bảo vệ database bằng <b>reserved concurrency</b> trên hàm: đặt tối đa 50 thì không bao giờ quá 50 kết nối từ hàm đó.</p>
+
+<h2 id="checklist-go-loi-task-timed-out-khi-ket-noi-db"><a href="#checklist-go-loi-task-timed-out-khi-ket-noi-db" class="anchor" aria-hidden="true">#</a>Checklist gỡ lỗi "Task timed out" khi kết nối DB</h2>
+<ol class="steps">
+<li><b>Lambda có trong VPC không?</b> Configuration, VPC. Phải là cùng VPC với RDS.</li>
+<li><b>Subnet đúng chưa?</b> Lambda ở private subnet có route tới subnet của RDS (cùng VPC thì có route <code>local</code> sẵn).</li>
+<li><b>Security group của RDS</b> có luật inbound đúng cổng (5432 / 3306) với nguồn là SG của Lambda chưa?</li>
+<li><b>Host đúng chưa?</b> In ra biến môi trường. Dùng endpoint của proxy thì proxy có cùng VPC và SG cho phép Lambda chưa?</li>
+<li><b>Lambda có gọi dịch vụ AWS khác trước khi kết nối DB không?</b> Đọc secret từ Secrets Manager mà không có NAT / VPC endpoint thì bị treo <b>ở bước đọc secret</b>, không phải ở bước kết nối DB. Thêm log trước và sau mỗi bước để biết treo ở đâu.</li>
+<li><b>Timeout của hàm</b> có quá ngắn (3 giây mặc định) không? Đặt <code>connect_timeout=5</code> cho driver để lỗi rõ ràng thay vì treo.</li>
+<li>Dùng <b>Reachability Analyzer</b> (VPC console) kiểm tra đường đi từ ENI của Lambda tới ENI của RDS: nó chỉ ra chặn ở security group, NACL hay route.</li>
+</ol>
+<div class="term sim" role="img" aria-label="Terminal — kết quả minh hoạ"><div class="term-h"><i></i><i></i><i></i><span>Terminal — kết quả minh hoạ</span><b class="term-sim">Mô phỏng</b></div><pre>2025-03-01T03:10:01 START RequestId: 9f1e...
+2025-03-01T03:10:01 {&quot;level&quot;:&quot;INFO&quot;,&quot;message&quot;:&quot;Đang đọc secret&quot;}
+2025-03-01T03:10:11 END RequestId: 9f1e...
+2025-03-01T03:10:11 REPORT RequestId: 9f1e... Duration: 10000.00 ms Billed Duration: 10000 ms ... Status: timeout
+2025-03-01T03:10:11 Task timed out after 10.00 seconds</pre></div>
+<p>Log trên có "Đang đọc secret" nhưng không có dòng sau đó: Lambda trong VPC không gọi được Secrets Manager. Cách sửa: tạo VPC endpoint <code>com.amazonaws.ap-southeast-1.secretsmanager</code> trong các private subnet, bật Private DNS, security group của endpoint cho phép cổng 443 từ <code>sg-lambda</code>.</p>
+
+<div class="quiz"><p class="qq"><b>Câu hỏi nhanh.</b> Lambda đã gắn đúng VPC và subnet nhưng kết nối PostgreSQL vẫn timeout. Kiểm tra gì tiếp theo?</p><div class="qo"><button type="button" class="opt" data-ok>Security group của RDS có cho phép cổng 5432 từ security group của Lambda không</button><button type="button" class="opt">Phiên bản Python của Lambda</button><button type="button" class="opt">Lambda có đủ memory không</button><button type="button" class="opt">Cognito authorizer</button></div><p class="why" hidden>Cùng VPC thì route có sẵn. Thứ chặn còn lại gần như luôn là security group của RDS thiếu luật inbound.</p></div>
+<div class="quiz"><p class="qq"><b>Câu hỏi nhanh.</b> Sau khi đưa Lambda vào VPC, lời gọi boto3 tới S3 bị treo. Cách rẻ nhất để sửa?</p><div class="qo"><button type="button" class="opt">Thêm NAT Gateway</button><button type="button" class="opt" data-ok>Tạo gateway VPC endpoint cho S3 và gắn vào route table của private subnet</button><button type="button" class="opt">Đưa Lambda ra khỏi VPC</button><button type="button" class="opt">Bật public access cho S3 bucket</button></div><p class="why" hidden>Gateway endpoint cho S3 (và DynamoDB) miễn phí. NAT Gateway cũng giải quyết được nhưng tốn tiền hằng tháng.</p></div>
+<div class="quiz"><p class="qq"><b>Câu hỏi nhanh.</b> Giờ cao điểm, RDS báo 'too many connections'. Giải pháp nào KHÔNG giúp gì?</p><div class="qo"><button type="button" class="opt">Dùng RDS Proxy</button><button type="button" class="opt">Đặt reserved concurrency cho hàm</button><button type="button" class="opt" data-ok>Mở kết nối mới ở mỗi request bên trong handler</button><button type="button" class="opt">Tăng cỡ instance RDS</button></div><p class="why" hidden>Mở kết nối trong handler làm tình hình tệ hơn: kết nối cũ chưa đóng hẳn, kết nối mới đã mở.</p></div>
+
+<details class="ex"><summary>Vẽ sơ đồ mạng của dự án</summary>
+<p>Trên tài khoản dev của dự án (chỉ đọc), trả lời:</p>
+<ol>
+<li>RDS nằm ở VPC nào, subnet nào, security group nào? Inbound của SG đó cho phép những nguồn nào?</li>
+<li>Các hàm Lambda API có gắn VPC không? SG nào?</li>
+<li>VPC có NAT Gateway không? Có những VPC endpoint nào?</li>
+<li>Có RDS Proxy không?</li>
+</ol>
+<details class="sol"><summary>Lệnh tra cứu</summary>
+<div class="code"><div class="code-h"><span>PowerShell (Windows)</span><button class="copy" type="button">Sao chép</button></div><pre><code><span class="k">aws</span> rds describe-db-instances --query <span class="s">&quot;DBInstances[].[DBInstanceIdentifier,Endpoint.Address,DBSubnetGroup.VpcId,VpcSecurityGroups[].VpcSecurityGroupId]&quot;</span>
+<span class="k">aws</span> ec2 describe-security-groups --group-ids sg-0rds1234567890abc --query <span class="s">&quot;SecurityGroups[].IpPermissions&quot;</span>
+<span class="k">aws</span> lambda get-function-configuration --function-name TEN_HAM --query VpcConfig
+<span class="k">aws</span> ec2 describe-nat-gateways --query <span class="s">&quot;NatGateways[].[NatGatewayId,SubnetId,State]&quot;</span>
+<span class="k">aws</span> ec2 describe-vpc-endpoints --query <span class="s">&quot;VpcEndpoints[].[ServiceName,VpcEndpointType]&quot;</span> --output table
+<span class="k">aws</span> rds describe-db-proxies --query <span class="s">&quot;DBProxies[].[DBProxyName,Endpoint]&quot;</span></code></pre></div>
+</details>
+</details>
+</div>
   <div class="done-box"><button class="done-btn" type="button" data-slug="vpc-rds">Đánh dấu đã học xong bài này</button></div>
   <nav class="pn"><a class="prev" href="powertools.html"><small>Bài trước</small>Powertools for AWS Lambda (Python)</a><a class="next" href="python-postgres.html"><small>Bài tiếp theo</small>Lambda nói chuyện với RDS: kết nối, truy vấn, transaction</a></nav>
 </article></main>
-  
+  <nav class="toc" aria-label="Trong bài này"><div class="toc-h">Trong bài này</div><a href="#vi-sao-phai-hoc-mang">Vì sao phải học mạng</a><a href="#vpc-trong-5-phut">VPC trong 5 phút</a><a href="#security-group-luat-quan-trong-nhat">Security group: luật quan trọng nhất</a><a href="#dua-lambda-vao-vpc">Đưa Lambda vào VPC</a><a href="#tao-rds-postgresql-de-thuc-hanh">Tạo RDS PostgreSQL để thực hành</a><a href="#ket-noi-db-trong-lambda-ton-tai-nguyen-ra-sao">Kết nối DB trong Lambda tốn tài nguyên ra sao</a><a href="#rds-proxy-ho-chua-ket-noi-dung-chung">RDS Proxy: hồ chứa kết nối dùng chung</a><a href="#checklist-go-loi-task-timed-out-khi-ket-noi-db">Checklist gỡ lỗi &quot;Task timed out&quot; khi kết nối DB</a></nav>
 </div>
 </body>
 </html>

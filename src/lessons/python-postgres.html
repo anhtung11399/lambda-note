@@ -1,0 +1,359 @@
+<h2>Chọn driver</h2>
+<table>
+<tr><th>Database</th><th>Driver</th><th>Ghi chú</th></tr>
+<tr><td>PostgreSQL</td><td><b>psycopg 3</b> (<code>psycopg[binary]</code>)</td><td>Hiện đại, nhanh, API đẹp. Có phần biên dịch: phải cài bản Linux khi đóng gói (bài {{n:dong-goi}})</td></tr>
+<tr><td>PostgreSQL</td><td><code>psycopg2-binary</code></td><td>Bản cũ, vẫn rất phổ biến trong dự án có sẵn. Cùng vấn đề đóng gói</td></tr>
+<tr><td>PostgreSQL</td><td><b>pg8000</b></td><td>Viết thuần Python: cài trên Windows rồi zip lên Lambda chạy luôn. Chậm hơn chút, đủ cho hầu hết API</td></tr>
+<tr><td>MySQL / Aurora MySQL</td><td><b>PyMySQL</b></td><td>Thuần Python, dễ đóng gói</td></tr>
+<tr><td>Cả hai</td><td>SQLAlchemy (Core hoặc ORM)</td><td>Lớp trên driver. Dùng nếu dự án đã dùng</td></tr>
+</table>
+<p>Bài này dùng <b>psycopg 3</b> cho PostgreSQL, có ví dụ PyMySQL ở cuối. Mở <code>requirements.txt</code> của dự án để biết dự án dùng gì.</p>
+<pre lang="ps">
+pip install "psycopg[binary]" boto3 aws-lambda-powertools pydantic
+</pre>
+<aside class="tip"><p><code>boto3</code> có sẵn trong runtime Python của Lambda, nhưng phiên bản do AWS chọn và có thể đổi. Nhiều đội vẫn ghi <code>boto3</code> vào <code>requirements.txt</code> để cố định phiên bản. Ở máy, bạn luôn cần cài để chạy test.</p></aside>
+
+<h2>Module db.py: một kết nối mỗi môi trường</h2>
+<p>Mẫu chuẩn cho Lambda: kết nối tạo <b>lười</b> (lần đầu cần mới tạo), lưu ở biến module, dùng lại cho các request sau, tự kết nối lại khi bị đứt (database restart, proxy đóng kết nối nhàn rỗi).</p>
+<pre lang="py" file="src/db.py">
+import json
+import logging
+import os
+
+import boto3
+import psycopg
+from psycopg.rows import dict_row
+
+logger = logging.getLogger(__name__)
+
+DB_HOST = os.environ["DB_HOST"]                 # endpoint RDS hoặc RDS Proxy
+DB_PORT = int(os.environ.get("DB_PORT", "5432"))
+DB_NAME = os.environ["DB_NAME"]
+DB_SECRET_ARN = os.environ["DB_SECRET_ARN"]     # secret chứa username / password
+
+_secrets = boto3.client("secretsmanager")
+_conn: psycopg.Connection | None = None
+
+
+def _credentials() -> dict:
+    value = _secrets.get_secret_value(SecretId=DB_SECRET_ARN)["SecretString"]
+    return json.loads(value)
+
+
+def _connect() -> psycopg.Connection:
+    cred = _credentials()
+    logger.info("Mở kết nối mới tới %s", DB_HOST)
+    return psycopg.connect(
+        host=DB_HOST,
+        port=DB_PORT,
+        dbname=DB_NAME,
+        user=cred["username"],
+        password=cred["password"],
+        connect_timeout=5,          # lỗi rõ ràng sau 5 giây thay vì treo tới hết timeout của hàm
+        sslmode="require",          # RDS PostgreSQL bản mới bắt buộc SSL
+        autocommit=True,            # mỗi câu lệnh tự commit, khi cần nhiều lệnh thì dùng transaction()
+        row_factory=dict_row,       # mỗi dòng là dict {"id": 1, "title": "..."}
+        application_name=os.environ.get("AWS_LAMBDA_FUNCTION_NAME", "local"),
+    )
+
+
+def get_conn() -> psycopg.Connection:
+    global _conn
+    if _conn is None or _conn.closed or _conn.broken:
+        _conn = _connect()
+    return _conn
+
+
+def fetch_all(sql: str, params: tuple | dict = ()) -> list[dict]:
+    return _run(lambda c: c.execute(sql, params).fetchall())
+
+
+def fetch_one(sql: str, params: tuple | dict = ()) -> dict | None:
+    return _run(lambda c: c.execute(sql, params).fetchone())
+
+
+def execute(sql: str, params: tuple | dict = ()) -> int:
+    return _run(lambda c: c.execute(sql, params).rowcount)
+
+
+def _run(fn):
+    """Chạy fn(conn). Nếu kết nối đã chết (database khởi động lại...), mở lại và thử đúng một lần."""
+    global _conn
+    try:
+        return fn(get_conn())
+    except psycopg.OperationalError:
+        logger.warning("Kết nối hỏng, mở lại và thử lại một lần")
+        _conn = None
+        return fn(get_conn())
+</pre>
+<aside class="warn"><p>Chỉ tự thử lại với câu <b>đọc</b> hoặc câu ghi an toàn khi chạy hai lần. Nếu lỗi xảy ra sau khi database đã nhận lệnh <code>INSERT</code>, thử lại có thể tạo bản ghi trùng. Với thao tác ghi quan trọng, dùng ràng buộc <code>UNIQUE</code> hoặc idempotency key.</p></aside>
+<aside class="tip"><p>Thay <code>_credentials()</code> bằng <code>parameters.get_secret(DB_SECRET_ARN, transform="json", max_age=300)</code> của Powertools để có cache sẵn. Khi RDS tự xoay mật khẩu, kết nối cũ vẫn sống, kết nối mới đọc mật khẩu mới.</p></aside>
+
+<h2>Truy vấn có tham số: không bao giờ ghép chuỗi</h2>
+<pre lang="py" mark="bad">
+title = body["title"]
+db.execute(f"INSERT INTO tasks (title) VALUES ('{title}')")
+# title = "x'); DROP TABLE tasks; --"  ->  mất bảng
+</pre>
+<pre lang="py" mark="good">
+db.execute("INSERT INTO tasks (title, owner_id) VALUES (%s, %s)", (title, user.sub))
+# hoặc tham số có tên
+db.execute("INSERT INTO tasks (title, owner_id) VALUES (%(title)s, %(owner)s)", {"title": title, "owner": user.sub})
+</pre>
+<p>Driver gửi câu lệnh và giá trị <b>tách riêng</b>, giá trị không bao giờ được hiểu là SQL. Lưu ý <code>%s</code> của psycopg không phải định dạng chuỗi của Python: không bao giờ viết <code>"... %s" % title</code>.</p>
+<p>Tham số chỉ thay được <b>giá trị</b>, không thay được tên bảng / tên cột / hướng sắp xếp. Khi cần sắp xếp theo cột người dùng chọn, dùng danh sách cho phép:</p>
+<pre lang="py">
+from psycopg import sql
+
+SORTABLE = {"created_at", "due_date", "title"}
+
+
+def list_sorted(owner: str, sort: str, desc: bool):
+    if sort not in SORTABLE:
+        sort = "created_at"
+    q = sql.SQL("SELECT * FROM tasks WHERE owner_id = %s ORDER BY {} {} LIMIT 50").format(
+        sql.Identifier(sort), sql.SQL("DESC" if desc else "ASC")
+    )
+    return db.fetch_all(q, (owner,))
+</pre>
+
+<h2>Repository PostgreSQL</h2>
+<pre lang="sql" file="migrations/001_tasks.sql">
+CREATE TABLE IF NOT EXISTS tasks (
+    id          BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    owner_id    UUID        NOT NULL,                     -- sub của Cognito
+    title       TEXT        NOT NULL CHECK (length(title) BETWEEN 1 AND 200),
+    description TEXT,
+    status      TEXT        NOT NULL DEFAULT 'todo' CHECK (status IN ('todo', 'doing', 'done')),
+    due_date    DATE,
+    created_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS tasks_owner_created_idx ON tasks (owner_id, created_at DESC);
+</pre>
+<pre lang="py" file="src/repositories/pg_task_repo.py">
+import db
+
+COLUMNS = "id, owner_id, title, description, status, due_date, created_at, updated_at"
+UPDATABLE = ("title", "description", "status", "due_date")
+
+
+class PgTaskRepo:
+    def list_by_owner(self, owner_id: str, status: str | None, limit: int, offset: int) -> list[dict]:
+        return db.fetch_all(
+            f"""SELECT {COLUMNS} FROM tasks
+                WHERE owner_id = %(owner)s AND (%(status)s::text IS NULL OR status = %(status)s)
+                ORDER BY created_at DESC, id DESC
+                LIMIT %(limit)s OFFSET %(offset)s""",
+            {"owner": owner_id, "status": status, "limit": limit, "offset": offset},
+        )
+
+    def get(self, task_id: int) -> dict | None:
+        return db.fetch_one(f"SELECT {COLUMNS} FROM tasks WHERE id = %s", (task_id,))
+
+    def insert(self, owner_id: str, data: dict) -> dict:
+        return db.fetch_one(
+            f"""INSERT INTO tasks (owner_id, title, description, due_date)
+                VALUES (%(owner)s, %(title)s, %(description)s, %(due_date)s)
+                RETURNING {COLUMNS}""",
+            {"owner": owner_id, **{k: data.get(k) for k in ("title", "description", "due_date")}},
+        )
+
+    def update(self, task_id: int, data: dict) -> dict:
+        fields = [k for k in data if k in UPDATABLE]      # chỉ cột cho phép, tên cột không đến từ người dùng
+        if not fields:
+            return self.get(task_id)
+        sets = ", ".join(f"{k} = %({k})s" for k in fields)
+        return db.fetch_one(
+            f"UPDATE tasks SET {sets}, updated_at = now() WHERE id = %(id)s RETURNING {COLUMNS}",
+            {**{k: data[k] for k in fields}, "id": task_id},
+        )
+
+    def delete(self, task_id: int) -> None:
+        db.execute("DELETE FROM tasks WHERE id = %s", (task_id,))
+</pre>
+<p>Thay <code>MemoryTaskRepo()</code> bằng <code>PgTaskRepo()</code> trong <code>app.py</code> là API ở bài {{n:to-chuc-code}} đọc ghi RDS thật. Service và route không đổi một dòng nào: đó là lợi ích của việc tách tầng.</p>
+<aside class="tip"><p>Câu <code>f"... {sets} ..."</code> ở hàm <code>update</code> vẫn an toàn vì <code>sets</code> chỉ chứa tên cột lấy từ hằng <code>UPDATABLE</code>. Giá trị vẫn đi qua tham số. Đây là ranh giới cần giữ: f-string chỉ dùng cho thứ bạn kiểm soát.</p></aside>
+
+<h2>Transaction: nhiều lệnh, hoặc tất cả hoặc không gì cả</h2>
+<p>Ví dụ chuyển công việc sang dự án khác và ghi lịch sử. Nếu lệnh thứ hai lỗi, lệnh thứ nhất phải được huỷ.</p>
+<pre lang="py">
+from psycopg.types.json import Jsonb
+
+from db import get_conn
+
+
+def move_task(task_id: int, to_project: int, actor: str) -> None:
+    conn = get_conn()
+    with conn.transaction():                     # BEGIN ... COMMIT, có exception thì ROLLBACK
+        task = conn.execute(
+            "SELECT id, project_id FROM tasks WHERE id = %s FOR UPDATE",   # khoá dòng tới hết transaction
+            (task_id,),
+        ).fetchone()
+        if task is None:
+            raise LookupError("Không có công việc")
+        conn.execute("UPDATE tasks SET project_id = %s WHERE id = %s", (to_project, task_id))
+        conn.execute(
+            "INSERT INTO task_history (task_id, action, actor, detail) VALUES (%s, 'move', %s, %s)",
+            (task_id, actor, Jsonb({"from": task["project_id"], "to": to_project})),
+        )
+</pre>
+<h3>Bắt lỗi ràng buộc thành lỗi nghiệp vụ</h3>
+<pre lang="py">
+from psycopg import errors
+
+from core.errors import Conflict, AppError
+
+
+def create_project(owner: str, name: str) -> dict:
+    try:
+        return db.fetch_one(
+            "INSERT INTO projects (owner_id, name) VALUES (%s, %s) RETURNING id, name", (owner, name)
+        )
+    except errors.UniqueViolation:
+        raise Conflict(f"Bạn đã có dự án tên '{name}'")
+    except errors.ForeignKeyViolation:
+        raise AppError("Dữ liệu tham chiếu không tồn tại")
+    except errors.CheckViolation as e:
+        raise AppError(f"Dữ liệu không hợp lệ: {e.diag.constraint_name}")
+</pre>
+
+<h2>Phân trang</h2>
+<table>
+<tr><th>Kiểu</th><th>SQL</th><th>Dùng khi</th></tr>
+<tr><td>Offset</td><td><code>LIMIT 20 OFFSET 40</code></td><td>Bảng nhỏ / vừa, cần nhảy tới trang số N. Trang càng sâu càng chậm</td></tr>
+<tr><td>Keyset (cursor)</td><td><code>WHERE (created_at, id) &lt; (%s, %s) ORDER BY created_at DESC, id DESC LIMIT 20</code></td><td>Danh sách dài, cuộn vô hạn. Nhanh đều ở mọi trang</td></tr>
+</table>
+<pre lang="py">
+import base64
+import json
+
+
+def list_page(owner: str, cursor: str | None, size: int = 20) -> dict:
+    params = {"owner": owner, "size": size + 1}
+    where = ""
+    if cursor:
+        c = json.loads(base64.urlsafe_b64decode(cursor))
+        where = "AND (created_at, id) < (%(c_at)s, %(c_id)s)"
+        params |= {"c_at": c["at"], "c_id": c["id"]}
+    rows = db.fetch_all(
+        f"SELECT id, title, created_at FROM tasks WHERE owner_id = %(owner)s {where} "
+        "ORDER BY created_at DESC, id DESC LIMIT %(size)s",
+        params,
+    )
+    next_cursor = None
+    if len(rows) > size:                         # lấy dư một dòng để biết còn trang sau không
+        rows = rows[:size]
+        last = rows[-1]
+        next_cursor = base64.urlsafe_b64encode(
+            json.dumps({"at": last["created_at"].isoformat(), "id": last["id"]}).encode()
+        ).decode()
+    return {"items": rows, "nextCursor": next_cursor}
+</pre>
+
+<h2>Giới hạn thời gian truy vấn</h2>
+<p>Một truy vấn chạy 60 giây vẫn giữ kết nối và CPU database dù API Gateway đã trả 504 sau 29 giây. Đặt trần ở mức user database (không cần <code>SET</code> trong code, tránh pinning khi dùng RDS Proxy):</p>
+<pre lang="sql">
+ALTER ROLE app_user SET statement_timeout = '10s';
+ALTER ROLE app_user SET idle_in_transaction_session_timeout = '30s';
+</pre>
+
+<h2>IAM authentication (không cần mật khẩu)</h2>
+<p>Khi bật IAM auth trên RDS / RDS Proxy, Lambda xin một token tạm (hạn 15 phút) bằng quyền IAM và dùng nó làm mật khẩu:</p>
+<pre lang="py">
+import boto3
+
+rds = boto3.client("rds")
+
+
+def _connect_iam():
+    token = rds.generate_db_auth_token(DBHostname=DB_HOST, Port=DB_PORT, DBUsername="app_user")
+    return psycopg.connect(host=DB_HOST, port=DB_PORT, dbname=DB_NAME, user="app_user",
+                           password=token, sslmode="require", autocommit=True, row_factory=dict_row)
+</pre>
+<p>Execution role cần quyền <code>rds-db:connect</code> trên <code>arn:aws:rds-db:region:tài-khoản:dbuser:&lt;resource-id&gt;/app_user</code>, và trong database: <code>GRANT rds_iam TO app_user;</code>.</p>
+
+<h2>MySQL với PyMySQL</h2>
+<pre lang="py" file="src/db_mysql.py">
+import os
+
+import pymysql
+import pymysql.cursors
+
+_conn = None
+
+
+def get_conn():
+    global _conn
+    if _conn is None or not _conn.open:
+        _conn = pymysql.connect(
+            host=os.environ["DB_HOST"], user=os.environ["DB_USER"], password=os.environ["DB_PASSWORD"],
+            database=os.environ["DB_NAME"], connect_timeout=5, autocommit=True,
+            cursorclass=pymysql.cursors.DictCursor, charset="utf8mb4",
+        )
+    else:
+        _conn.ping(reconnect=True)          # kết nối lại nếu MySQL đã đóng vì nhàn rỗi
+    return _conn
+
+
+def fetch_all(sql, params=()):
+    with get_conn().cursor() as cur:
+        cur.execute(sql, params)             # cũng dùng %s
+        return cur.fetchall()
+</pre>
+<p>Khác PostgreSQL: không có <code>RETURNING</code> (dùng <code>cur.lastrowid</code>), kiểu chuỗi phải là <code>utf8mb4</code> để lưu emoji và đủ ký tự tiếng Việt.</p>
+
+<h2>Chạy thử ở máy với database thật</h2>
+<p>Khi đã mở được đường hầm tới RDS (bài tiếp theo) hoặc chạy Postgres bằng Docker, bạn gọi handler trực tiếp:</p>
+<pre lang="ps">
+$env:DB_HOST = "localhost"; $env:DB_PORT = "15432"; $env:DB_NAME = "appdb"
+$env:DB_SECRET_ARN = "arn:aws:secretsmanager:ap-southeast-1:111111111111:secret:rds!db-1234-AbCd"
+$env:AWS_PROFILE = "duan-dev"
+cd src
+python -c "import json, app; print(app.handler(json.load(open('../tests/events/list_tasks.json')), None))"
+</pre>
+
+<quiz q="Câu nào an toàn trước SQL injection?">
+- db.execute(f"SELECT * FROM tasks WHERE title = '{q}'")
+- db.execute("SELECT * FROM tasks WHERE title = '%s'" % q)
++ db.execute("SELECT * FROM tasks WHERE title = %s", (q,))
+- db.execute("SELECT * FROM tasks WHERE title = '" + q.replace("'", "") + "'")
+? Chỉ cách truyền tham số riêng cho driver là an toàn. Tự lọc ký tự luôn có kẽ hở.
+</quiz>
+<quiz q="Vì sao đặt connect_timeout=5 khi kết nối?">
++ Để khi mạng sai cấu hình, hàm báo lỗi kết nối rõ ràng sau 5 giây thay vì treo tới hết timeout của Lambda
+- Để kết nối nhanh hơn
+- Vì RDS yêu cầu
+- Để tiết kiệm kết nối
+? Lỗi "connection timeout expired" trong log chỉ thẳng vào vấn đề mạng. "Task timed out" thì bạn phải đoán.
+</quiz>
+
+<details class="ex"><summary>Bảng projects và API dự án</summary>
+<p>Viết migration và repository cho bảng <code>projects</code> (<code>id</code>, <code>owner_id</code>, <code>name</code> duy nhất theo từng owner, <code>created_at</code>), thêm cột <code>project_id</code> vào <code>tasks</code> (khoá ngoại, xoá dự án thì đặt <code>NULL</code>). Viết hàm service <code>delete_project</code> chạy trong transaction: chuyển mọi task của dự án về <code>NULL</code> rồi xoá dự án, trả về số task bị ảnh hưởng.</p>
+<details class="sol"><summary>Lời giải</summary>
+<pre lang="sql">
+CREATE TABLE projects (
+    id         BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    owner_id   UUID NOT NULL,
+    name       TEXT NOT NULL CHECK (length(name) BETWEEN 1 AND 100),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    UNIQUE (owner_id, name)
+);
+ALTER TABLE tasks ADD COLUMN project_id BIGINT REFERENCES projects(id) ON DELETE SET NULL;
+CREATE INDEX tasks_project_idx ON tasks (project_id);
+</pre>
+<pre lang="py">
+def delete_project(project_id: int, owner: str) -> int:
+    conn = get_conn()
+    with conn.transaction():
+        p = conn.execute("SELECT id FROM projects WHERE id = %s AND owner_id = %s FOR UPDATE",
+                         (project_id, owner)).fetchone()
+        if not p:
+            raise NotFound("Không có dự án")
+        n = conn.execute("UPDATE tasks SET project_id = NULL WHERE project_id = %s", (project_id,)).rowcount
+        conn.execute("DELETE FROM projects WHERE id = %s", (project_id,))
+        return n
+</pre>
+<p><code>ON DELETE SET NULL</code> đã tự làm việc cập nhật task, nhưng làm tường minh trong transaction cho phép trả về số task bị ảnh hưởng và ghi lịch sử nếu cần.</p>
+</details>
+</details>

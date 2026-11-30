@@ -1,0 +1,268 @@
+<h2>Vì sao không kết nối thẳng được</h2>
+<p>RDS của dự án nằm trong <b>private subnet</b>, cấu hình <b>Public access: No</b>. Nó không có địa chỉ IP công khai, máy Windows ở nhà hay ở công ty không có đường nào tới nó. Đó là điều tốt: database không bao giờ nên phơi ra Internet.</p>
+<p>Để xem dữ liệu, chạy migration, hay chạy code Lambda ở máy với database dev, bạn cần một <b>đường hầm</b> (tunnel): một cổng trên máy bạn (ví dụ <code>localhost:15432</code>) được nối xuyên qua một máy trung gian trong VPC tới RDS.</p>
+<table>
+<tr><th>Cách</th><th>Cần gì</th><th>Đánh giá</th></tr>
+<tr><td><b>SSM port forwarding</b> qua máy bastion</td><td>Một EC2 nhỏ trong VPC có SSM Agent, AWS CLI + Session Manager plugin trên Windows</td><td><b>Khuyên dùng.</b> Không mở cổng nào ra Internet, không có khoá SSH, đăng nhập bằng IAM / SSO, mọi phiên được ghi log</td></tr>
+<tr><td>SSH tunnel qua bastion</td><td>EC2 ở public subnet mở cổng 22, file khoá <code>.pem</code></td><td>Cách cũ, rất phổ biến. Phải quản lý khoá và giới hạn IP được SSH</td></tr>
+<tr><td>Client VPN / Site-to-site VPN</td><td>Đội hạ tầng dựng VPN</td><td>Công ty lớn hay dùng. Bật VPN là kết nối thẳng endpoint RDS</td></tr>
+<tr><td>Bật Public access cho RDS</td><td>Mở security group cho IP của bạn</td><td>Chỉ chấp nhận được với database học tập cá nhân. <b>Không bao giờ</b> với dữ liệu thật</td></tr>
+</table>
+<p>Hỏi team dự án đang dùng cách nào. Phần lớn bài này hướng dẫn SSM, rồi SSH, vì đó là hai cách bạn gần như chắc chắn gặp.</p>
+
+<h2>Cách 1: SSM port forwarding</h2>
+<arch w="920" h="260" caption="Đường hầm SSM: máy Windows mở cổng 15432, dữ liệu đi qua dịch vụ Session Manager tới bastion trong VPC rồi tới RDS. Không có cổng nào mở vào VPC">
+group 330 20 580 220 vpc "VPC"
+group 350 50 540 170 private "Private subnet"
+node pc 70 130 windows "Windows" "localhost:15432"
+node ssm 240 130 ssm "Session Manager" "HTTPS 443"
+node ec2 500 130 bastion "Bastion EC2" "t4g.nano, sg-bastion"
+node db 780 130 rds "RDS" "sg-rds :5432"
+edge pc ssm "aws ssm start-session"
+edge ssm ec2 "kênh do agent mở ra"
+edge ec2 db "5432"
+</arch>
+<h3>Phía AWS (thường đội hạ tầng đã làm sẵn)</h3>
+<ol class="steps">
+<li>Tạo EC2 <b>Amazon Linux 2023</b>, cỡ <code>t4g.nano</code> (khoảng 3 USD mỗi tháng), đặt trong <b>private subnet</b> cùng VPC với RDS, <b>không</b> gán IP công khai, không cần key pair.</li>
+<li>Gắn IAM instance profile có policy <code>AmazonSSMManagedInstanceCore</code>. Amazon Linux đã cài sẵn SSM Agent.</li>
+<li>Bastion phải gọi được dịch vụ SSM: qua NAT Gateway, hoặc tạo VPC endpoint cho <code>ssm</code>, <code>ssmmessages</code>, <code>ec2messages</code>.</li>
+<li>Security group <code>sg-bastion</code>: không cần inbound nào. Thêm vào <code>sg-rds</code> luật inbound cổng 5432 từ <code>sg-bastion</code>.</li>
+<li>Gắn tag <code>Name = bastion-dev</code> để dễ tìm. Kiểm tra: Systems Manager, Fleet Manager, máy hiện trạng thái <b>Online</b>.</li>
+</ol>
+<h3>Phía máy Windows của bạn</h3>
+<p>Cài Session Manager plugin cho AWS CLI:</p>
+<pre lang="ps">
+winget install -e --id Amazon.SessionManagerPlugin
+# hoặc tải trình cài đặt chính thức:
+# https://s3.amazonaws.com/session-manager-downloads/plugin/latest/windows/SessionManagerPluginSetup.exe
+# đóng và mở lại PowerShell, rồi kiểm tra
+session-manager-plugin
+</pre>
+<pre lang="out" sim="1">
+PS C:\Users\ban> session-manager-plugin
+
+The Session Manager plugin was installed successfully. Use the AWS CLI to start a session.
+</pre>
+<p>Tìm id của máy bastion và mở đường hầm. Truyền tham số bằng file JSON để không phải vật lộn với dấu nháy của PowerShell:</p>
+<pre lang="json" file="tunnel-dev.json">
+{
+  "host": ["hoc-lambda-db.cxxxxxxx.ap-southeast-1.rds.amazonaws.com"],
+  "portNumber": ["5432"],
+  "localPortNumber": ["15432"]
+}
+</pre>
+<pre lang="ps">
+$env:AWS_PROFILE = "duan-dev"
+aws sso login --sso-session congty
+
+$ID = aws ec2 describe-instances `
+  --filters "Name=tag:Name,Values=bastion-dev" "Name=instance-state-name,Values=running" `
+  --query "Reservations[0].Instances[0].InstanceId" --output text
+
+aws ssm start-session --target $ID `
+  --document-name AWS-StartPortForwardingSessionToRemoteHost `
+  --parameters file://tunnel-dev.json
+</pre>
+<pre lang="out" sim="1">
+PS C:\code> aws ssm start-session --target $ID --document-name AWS-StartPortForwardingSessionToRemoteHost --parameters file://tunnel-dev.json
+
+Starting session with SessionId: ban@congty.com-0a1b2c3d4e5f67890
+Port 15432 opened for sessionId ban@congty.com-0a1b2c3d4e5f67890.
+Waiting for connections...
+
+Connection accepted for session [ban@congty.com-0a1b2c3d4e5f67890]
+</pre>
+<p>Giữ cửa sổ này mở. Từ giờ <code>localhost:15432</code> trên máy bạn chính là RDS. Ctrl+C để đóng đường hầm.</p>
+<aside class="tip"><p>Dùng cổng local <b>khác 5432</b> (như 15432) để không đụng Postgres có thể đang chạy ở máy bạn. Mỗi môi trường một cổng: dev 15432, staging 25432, prod 35432. Nhìn cổng là biết đang nối vào đâu.</p></aside>
+
+<h3>Script mở đường hầm một lệnh</h3>
+<pre lang="ps" file="tunnel.ps1">
+param(
+  [ValidateSet("dev", "staging")] [string]$Env = "dev"
+)
+$cfg = @{
+  dev     = @{ Profile = "duan-dev";     Bastion = "bastion-dev";     Host = "appdb-dev.cxxxx.ap-southeast-1.rds.amazonaws.com";     Port = 15432 }
+  staging = @{ Profile = "duan-staging"; Bastion = "bastion-staging"; Host = "appdb-staging.cxxxx.ap-southeast-1.rds.amazonaws.com"; Port = 25432 }
+}[$Env]
+
+$env:AWS_PROFILE = $cfg.Profile
+aws sts get-caller-identity *> $null
+if ($LASTEXITCODE -ne 0) { aws sso login --profile $cfg.Profile }
+
+$id = aws ec2 describe-instances --filters "Name=tag:Name,Values=$($cfg.Bastion)" "Name=instance-state-name,Values=running" `
+  --query "Reservations[0].Instances[0].InstanceId" --output text
+$params = @{ host = @($cfg.Host); portNumber = @("5432"); localPortNumber = @("$($cfg.Port)") } | ConvertTo-Json -Compress
+$tmp = New-TemporaryFile
+Set-Content -Path $tmp -Value $params -Encoding ascii
+
+Write-Host "Mở đường hầm $Env -> localhost:$($cfg.Port) (Ctrl+C để đóng)"
+aws ssm start-session --target $id --document-name AWS-StartPortForwardingSessionToRemoteHost --parameters "file://$tmp"
+</pre>
+<pre lang="ps">
+.\tunnel.ps1 -Env dev
+</pre>
+
+<h2>Lấy mật khẩu database</h2>
+<p>Mật khẩu nằm trong Secrets Manager. Đọc bằng CLI (cần quyền <code>GetSecretValue</code>, hỏi team nếu bị từ chối):</p>
+<pre lang="ps">
+$secret = aws secretsmanager get-secret-value --secret-id "rds!db-1234abcd-5678-90ef" `
+  --query SecretString --output text | ConvertFrom-Json
+$secret.username
+$secret.password | Set-Clipboard      # chép vào clipboard để dán vào DBeaver, không in ra màn hình
+</pre>
+<aside class="warn"><p>Không lưu mật khẩu database vào file trong repo, không dán vào chat. Nếu RDS bật xoay vòng mật khẩu tự động, mật khẩu đổi định kỳ, cứ lấy lại từ Secrets Manager khi cần.</p></aside>
+
+<h2>Kết nối bằng DBeaver</h2>
+<pre lang="ps">
+winget install -e --id dbeaver.dbeaver
+</pre>
+<ol class="steps">
+<li>Mở DBeaver, <b>Database</b>, <b>New Database Connection</b>, chọn <b>PostgreSQL</b> (hoặc MySQL). Lần đầu DBeaver hỏi tải driver: đồng ý.</li>
+<li>Tab Main: Host <code>localhost</code>, Port <code>15432</code>, Database <code>appdb</code>, Username và Password lấy ở trên.</li>
+<li>Tab <b>SSL</b>: tích Use SSL, SSL mode <code>require</code>.</li>
+<li>Bấm <b>Test Connection</b>. Thành công thì Finish.</li>
+<li>Chuột phải vào kết nối, <b>Edit Connection</b>, <b>General</b>, Connection type: chọn <b>Development</b> cho dev, <b>Production</b> cho prod (DBeaver tô đỏ và hỏi xác nhận trước khi chạy lệnh sửa dữ liệu).</li>
+</ol>
+<aside class="tip"><p>pgAdmin (<code>winget install -e --id PostgreSQL.pgAdmin</code>) và extension "PostgreSQL" của VS Code cũng dùng được với cùng thông số. MySQL thì dùng MySQL Workbench hoặc DBeaver.</p></aside>
+
+<h2>Kết nối bằng psql</h2>
+<p>Cài công cụ dòng lệnh: chạy trình cài đặt PostgreSQL cho Windows (<code>winget install -e --id PostgreSQL.PostgreSQL.17</code>), ở bước chọn thành phần chỉ tích <b>Command Line Tools</b>. Thêm <code>C:\Program Files\PostgreSQL\17\bin</code> vào PATH.</p>
+<pre lang="ps">
+$env:PGPASSWORD = $secret.password
+$env:PGSSLMODE = "require"
+psql -h localhost -p 15432 -U $secret.username -d appdb
+Remove-Item Env:PGPASSWORD
+</pre>
+<pre lang="out" sim="1">
+psql (17.2, server 17.2)
+SSL connection (protocol: TLSv1.3, cipher: TLS_AES_256_GCM_SHA384, compression: off, ALPN: postgresql)
+Type "help" for help.
+
+appdb=> \dt
+            List of relations
+ Schema |      Name       | Type  |  Owner
+--------+-----------------+-------+----------
+ public | alembic_version | table | postgres
+ public | projects        | table | postgres
+ public | tasks           | table | postgres
+(3 rows)
+
+appdb=> SELECT status, count(*) FROM tasks GROUP BY status;
+ status | count
+--------+-------
+ doing  |    12
+ done   |    40
+ todo   |    25
+(3 rows)
+
+appdb=> \q
+</pre>
+<table>
+<tr><th>Lệnh psql</th><th>Làm gì</th></tr>
+<tr><td><code>\l</code></td><td>Liệt kê database</td></tr>
+<tr><td><code>\dt</code>, <code>\d tasks</code></td><td>Liệt kê bảng, xem cấu trúc một bảng</td></tr>
+<tr><td><code>\x</code></td><td>Bật / tắt hiển thị dọc (dễ đọc dòng nhiều cột)</td></tr>
+<tr><td><code>\timing</code></td><td>Hiện thời gian chạy mỗi câu lệnh</td></tr>
+<tr><td><code>\i file.sql</code></td><td>Chạy file SQL</td></tr>
+<tr><td><code>\q</code></td><td>Thoát</td></tr>
+</table>
+<aside class="warn"><p>Nếu psql báo chữ tiếng Việt bị lỗi phông trong PowerShell, chạy <code>chcp 65001</code> trước để chuyển console sang UTF-8, hoặc dùng Windows Terminal.</p></aside>
+
+<h2>Cách 2: SSH tunnel qua bastion</h2>
+<p>Nếu dự án có bastion ở public subnet mở cổng 22 và team đưa bạn file khoá <code>bastion-dev.pem</code>. Windows 10/11 có sẵn OpenSSH:</p>
+<pre lang="ps">
+# Lưu khoá vào thư mục .ssh và chỉ cho chính bạn đọc (OpenSSH từ chối khoá có quyền quá rộng)
+Copy-Item bastion-dev.pem $HOME\.ssh\
+icacls $HOME\.ssh\bastion-dev.pem /inheritance:r /grant:r "$($env:USERNAME):R"
+
+# -N: không mở shell, chỉ chuyển cổng. -L local:đích:cổng-đích
+ssh -i $HOME\.ssh\bastion-dev.pem -N -L 15432:appdb-dev.cxxxx.ap-southeast-1.rds.amazonaws.com:5432 ec2-user@13.250.10.20
+</pre>
+<p>Hoặc ghi vào file cấu hình SSH để chỉ cần gõ <code>ssh db-dev</code>:</p>
+<pre lang="ini" file="C:\Users\ban\.ssh\config">
+Host db-dev
+    HostName 13.250.10.20
+    User ec2-user
+    IdentityFile ~/.ssh/bastion-dev.pem
+    LocalForward 15432 appdb-dev.cxxxx.ap-southeast-1.rds.amazonaws.com:5432
+    ServerAliveInterval 60
+</pre>
+<p>DBeaver cũng có sẵn tab <b>SSH</b> trong cấu hình kết nối: nhập IP bastion, user, file khoá, DBeaver tự mở đường hầm mỗi khi kết nối.</p>
+<h3>SSH đi qua SSM (bastion không cần public IP)</h3>
+<p>Kết hợp cả hai: bastion trong private subnet, SSH đi xuyên qua Session Manager. Hữu ích khi công cụ chỉ hỗ trợ SSH:</p>
+<pre lang="ini" file="C:\Users\ban\.ssh\config (thêm)">
+Host i-* mi-*
+    ProxyCommand C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe "aws ssm start-session --target %h --document-name AWS-StartSSHSession --parameters portNumber=%p"
+    User ec2-user
+</pre>
+
+<h2>Chạy code Lambda ở máy với database dev</h2>
+<p>Mở đường hầm ở một cửa sổ, ở cửa sổ khác:</p>
+<pre lang="ps" file="run-local.ps1">
+$env:AWS_PROFILE   = "duan-dev"
+$env:DB_HOST       = "localhost"
+$env:DB_PORT       = "15432"
+$env:DB_NAME       = "appdb"
+$env:DB_SECRET_ARN = "arn:aws:secretsmanager:ap-southeast-1:111111111111:secret:rds!db-1234abcd-AbCdEf"
+$env:POWERTOOLS_SERVICE_NAME = "tasks-api-local"
+.\.venv\Scripts\Activate.ps1
+cd src
+python -c "import json, app; r = app.handler(json.load(open('../tests/events/list_tasks.json', encoding='utf-8')), None); print(r['statusCode']); print(r['body'])"
+</pre>
+<p>Code vẫn đọc secret từ Secrets Manager thật bằng profile của bạn, chỉ khác là host trỏ về đường hầm. Đây là cách nhanh nhất để thử một câu SQL mới trước khi deploy.</p>
+<aside class="warn"><p>Lỗi <code>SSL error: certificate verify failed</code> khi dùng <code>sslmode=verify-full</code> qua đường hầm: chứng chỉ của RDS ghi tên endpoint RDS, không phải <code>localhost</code>. Ở máy dùng <code>sslmode=require</code> (vẫn mã hoá), hoặc thêm dòng <code>127.0.0.1 appdb-dev.cxxxx...rds.amazonaws.com</code> vào file hosts rồi kết nối bằng tên thật.</p></aside>
+
+<h2>Quy tắc khi đụng database thật</h2>
+<ul>
+<li><b>Production chỉ đọc</b>: xin một user database chỉ có quyền <code>SELECT</code> cho việc tra cứu. Sửa dữ liệu production phải qua script được review, không gõ tay.</li>
+<li>Câu sửa dữ liệu bằng tay luôn bọc transaction và kiểm tra số dòng trước khi commit:</li>
+</ul>
+<pre lang="sql">
+BEGIN;
+UPDATE tasks SET status = 'done' WHERE project_id = 42 AND status = 'doing';
+-- psql in ra: UPDATE 7. Đúng số mình mong đợi?
+SELECT id, status FROM tasks WHERE project_id = 42;
+COMMIT;   -- hoặc ROLLBACK; nếu có gì sai
+</pre>
+<ul>
+<li>Đóng đường hầm khi không dùng. Không chia sẻ cổng đường hầm ra mạng LAN.</li>
+<li>Không tải dữ liệu thật của khách hàng về máy cá nhân trừ khi quy định công ty cho phép.</li>
+</ul>
+
+<h2>Lỗi hay gặp</h2>
+<table>
+<tr><th>Thông báo</th><th>Nguyên nhân</th><th>Cách sửa</th></tr>
+<tr><td><code>SessionManagerPlugin is not found</code></td><td>Chưa cài plugin hoặc chưa mở lại terminal</td><td>Cài plugin, mở PowerShell mới</td></tr>
+<tr><td><code>TargetNotConnected</code></td><td>Bastion không kết nối được tới dịch vụ SSM, hoặc đang tắt</td><td>Kiểm tra máy đang chạy, instance profile, NAT / VPC endpoint của SSM</td></tr>
+<tr><td><code>AccessDeniedException ... ssm:StartSession</code></td><td>Role của bạn thiếu quyền SSM</td><td>Xin quyền <code>ssm:StartSession</code> trên bastion và document <code>AWS-StartPortForwardingSessionToRemoteHost</code></td></tr>
+<tr><td>Đường hầm mở nhưng DBeaver báo <code>Connection refused</code> / treo</td><td><code>sg-rds</code> chưa cho <code>sg-bastion</code> vào cổng 5432, hoặc sai host RDS</td><td>Thêm luật inbound, kiểm tra endpoint</td></tr>
+<tr><td><code>password authentication failed for user</code></td><td>Sai mật khẩu, mật khẩu vừa được xoay vòng</td><td>Lấy lại từ Secrets Manager</td></tr>
+<tr><td><code>no pg_hba.conf entry for host ... no encryption</code></td><td>RDS bắt buộc SSL mà client không bật</td><td>Đặt SSL mode <code>require</code></td></tr>
+<tr><td>Đường hầm tự ngắt sau một lúc</td><td>Phiên SSM hết thời gian nhàn rỗi (mặc định 20 phút)</td><td>Mở lại, hoặc nhờ admin tăng idle timeout trong Session Manager preferences</td></tr>
+</table>
+
+<quiz q="Vì sao SSM port forwarding được ưu tiên hơn SSH tunnel truyền thống?">
+- Vì nhanh hơn rất nhiều
++ Vì không cần mở cổng vào VPC, không phải quản lý khoá SSH, quyền đi theo IAM và phiên được ghi lại
+- Vì SSH không chạy được trên Windows
+- Vì RDS chỉ chấp nhận kết nối từ SSM
+? Bastion của SSM không có IP công khai, không có cổng 22 mở. Quyền truy cập do IAM / SSO quản lý, nghỉ việc là mất quyền ngay.
+</quiz>
+
+<details class="ex"><summary>Tự dựng đường vào RDS học tập</summary>
+<p>Trên tài khoản cá nhân, với RDS ở bài {{n:vpc-rds}}:</p>
+<ol>
+<li>Tạo bastion <code>t4g.nano</code> theo đúng các bước SSM (để tiết kiệm, đặt ở public subnet có IP công khai thay vì dựng VPC endpoint, nhưng <b>không mở inbound</b> nào).</li>
+<li>Mở đường hầm bằng <code>tunnel.ps1</code>, kết nối DBeaver.</li>
+<li>Chạy file migration <code>001_tasks.sql</code> ở bài trước bằng psql <code>\i</code>.</li>
+<li>Chạy handler ở máy, tạo vài công việc, xem chúng xuất hiện trong DBeaver.</li>
+</ol>
+<details class="sol"><summary>Gợi ý khi kẹt</summary>
+<ul>
+<li>Máy không hiện trong Fleet Manager sau 5 phút: kiểm tra instance profile có <code>AmazonSSMManagedInstanceCore</code>, máy có đường ra Internet (public IP + IGW) hoặc VPC endpoint.</li>
+<li>Đường hầm mở nhưng không vào được DB: <code>sg-rds</code> thiếu inbound 5432 từ security group của bastion.</li>
+<li>Xong bài thì <b>terminate</b> bastion và stop RDS để không tốn tiền.</li>
+</ul>
+</details>
+</details>

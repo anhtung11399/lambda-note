@@ -1,0 +1,290 @@
+<h2>Migration là gì, vì sao bắt buộc</h2>
+<p>Schema database (bảng, cột, index) thay đổi theo từng tính năng. <b>Migration</b> là các file mô tả từng bước thay đổi, có đánh số / thứ tự, nằm trong Git cùng code. Nhờ đó:</p>
+<ul>
+<li>Database dev, staging, prod luôn có schema giống nhau, dựng lại được từ đầu.</li>
+<li>Biết schema đang ở phiên bản nào, thay đổi nào đã chạy, thay đổi nào chưa.</li>
+<li>Thay đổi schema được review như code.</li>
+</ul>
+<aside class="warn"><p>Không bao giờ sửa schema dev / prod bằng tay trong DBeaver. Đồng đội không biết, migration sau đó chạy lỗi, và không ai dựng lại được database giống production.</p></aside>
+<p>Hai cách phổ biến trong dự án Python:</p>
+<table>
+<tr><th></th><th>File SQL đánh số + script chạy</th><th>Alembic</th></tr>
+<tr><td>Cách viết</td><td><code>001_tasks.sql</code>, <code>002_projects.sql</code>... SQL thuần</td><td>File Python có hàm <code>upgrade()</code> / <code>downgrade()</code></td></tr>
+<tr><td>Theo dõi đã chạy</td><td>Bảng <code>schema_migrations</code> tự quản lý</td><td>Bảng <code>alembic_version</code></td></tr>
+<tr><td>Hợp với</td><td>Đội quen SQL, không dùng ORM</td><td>Dự án dùng SQLAlchemy, cần downgrade, nhiều nhánh</td></tr>
+</table>
+
+<h2>Cách 1: file SQL đánh số</h2>
+<pre lang="text" file="cấu trúc">
+migrations/
+├── 001_tasks.sql
+├── 002_projects.sql
+└── 003_tasks_add_priority.sql
+scripts/
+└── migrate.py
+</pre>
+<pre lang="py" file="scripts/migrate.py">
+"""Chạy các file migrations/*.sql chưa chạy, theo thứ tự tên. Mỗi file một transaction."""
+import os
+import pathlib
+import sys
+
+import psycopg
+
+DIR = pathlib.Path(__file__).resolve().parent.parent / "migrations"
+
+
+def main(dsn: str) -> None:
+    with psycopg.connect(dsn, autocommit=True) as conn:
+        conn.execute("""CREATE TABLE IF NOT EXISTS schema_migrations (
+                            version TEXT PRIMARY KEY, applied_at TIMESTAMPTZ NOT NULL DEFAULT now())""")
+        # khoá để hai người / hai pipeline không chạy migration cùng lúc
+        conn.execute("SELECT pg_advisory_lock(727274)")
+        try:
+            done = {r[0] for r in conn.execute("SELECT version FROM schema_migrations")}
+            for f in sorted(DIR.glob("*.sql")):
+                if f.name in done:
+                    continue
+                print(f"Chạy {f.name} ...", flush=True)
+                with conn.transaction():
+                    conn.execute(f.read_text(encoding="utf-8"))
+                    conn.execute("INSERT INTO schema_migrations (version) VALUES (%s)", (f.name,))
+            print("Database đã ở phiên bản mới nhất")
+        finally:
+            conn.execute("SELECT pg_advisory_unlock(727274)")
+
+
+if __name__ == "__main__":
+    main(os.environ.get("DATABASE_URL") or sys.argv[1])
+</pre>
+<pre lang="ps">
+# đường hầm dev đang mở ở cổng 15432 (bài 11)
+$env:DATABASE_URL = "postgresql://postgres:$($secret.password)@localhost:15432/appdb?sslmode=require"
+python scripts/migrate.py
+</pre>
+<pre lang="out" sim="1">
+Chạy 002_projects.sql ...
+Chạy 003_tasks_add_priority.sql ...
+Database đã ở phiên bản mới nhất
+</pre>
+<aside class="warn"><p>Mật khẩu có ký tự đặc biệt (<code>@ : / ?</code>) làm hỏng URL. Mã hoá trước: <code>python -c "import urllib.parse,sys; print(urllib.parse.quote(sys.argv[1], safe=''))" "mật-khẩu"</code>, hoặc truyền từng tham số <code>host=... password=...</code> thay vì URL.</p></aside>
+
+<h2>Cách 2: Alembic</h2>
+<pre lang="ps">
+pip install alembic "sqlalchemy>=2" "psycopg[binary]"
+alembic init migrations
+</pre>
+<p>Sửa <code>migrations/env.py</code> để đọc URL từ biến môi trường thay vì ghi cứng trong <code>alembic.ini</code>:</p>
+<pre lang="py" file="migrations/env.py (đoạn đầu)">
+import os
+from alembic import context
+
+config = context.config
+config.set_main_option("sqlalchemy.url", os.environ["DATABASE_URL"].replace("postgresql://", "postgresql+psycopg://", 1))
+target_metadata = None   # không dùng autogenerate từ model ORM
+</pre>
+<pre lang="ps">
+alembic revision -m "tasks add priority"
+</pre>
+<pre lang="py" file="migrations/versions/3f2a1c_tasks_add_priority.py">
+"""tasks add priority"""
+from alembic import op
+
+revision = "3f2a1c"
+down_revision = "9b81d0"      # migration trước đó, Alembic tự điền
+
+
+def upgrade() -> None:
+    op.execute("ALTER TABLE tasks ADD COLUMN priority TEXT NOT NULL DEFAULT 'medium'")
+    op.execute("ALTER TABLE tasks ADD CONSTRAINT tasks_priority_chk CHECK (priority IN ('low','medium','high'))")
+
+
+def downgrade() -> None:
+    op.execute("ALTER TABLE tasks DROP CONSTRAINT tasks_priority_chk")
+    op.execute("ALTER TABLE tasks DROP COLUMN priority")
+</pre>
+<pre lang="ps">
+alembic upgrade head       # chạy tới mới nhất
+alembic current            # đang ở phiên bản nào
+alembic history            # danh sách migration
+alembic downgrade -1       # lùi một bước (chỉ ở dev)
+</pre>
+
+<h2>Chạy migration ở đâu khi hệ thống là serverless</h2>
+<p>Database nằm trong private subnet, nên công cụ chạy migration phải vào được VPC.</p>
+<table>
+<tr><th>Cách</th><th>Hợp với</th></tr>
+<tr><td>Từ máy dev qua đường hầm SSM</td><td>Môi trường dev, đội nhỏ. Không dùng cho production</td></tr>
+<tr><td><b>Một hàm Lambda "migrate"</b> trong VPC, đóng gói kèm file migration, pipeline gọi nó sau khi deploy</td><td>Rất phổ biến trong dự án Lambda. Không cần hạ tầng thêm</td></tr>
+<tr><td>CodeBuild / GitHub Actions runner trong VPC</td><td>Đội có sẵn hạ tầng CI trong VPC</td></tr>
+</table>
+<pre lang="py" file="migrate_fn/app.py">
+import json
+import os
+
+import boto3
+from psycopg.conninfo import make_conninfo
+
+import migrate   # scripts/migrate.py được chép vào gói
+
+_sm = boto3.client("secretsmanager")
+
+
+def handler(event, context):
+    s = json.loads(_sm.get_secret_value(SecretId=os.environ["DB_SECRET_ARN"])["SecretString"])
+    dsn = make_conninfo(
+        host=os.environ["DB_HOST"], port=5432, dbname=os.environ["DB_NAME"],
+        user=s["username"], password=s["password"], sslmode="require",
+    )
+    migrate.main(dsn)
+    return {"ok": True}
+</pre>
+<pre lang="ps">
+# sau khi sam deploy xong
+aws lambda invoke --function-name migrate-dev --cli-read-timeout 900 out.json; Get-Content out.json
+</pre>
+<p>Đặt timeout cho hàm migrate dài (ví dụ 5 đến 15 phút), và chỉ pipeline / người có quyền mới được gọi nó.</p>
+
+<h2>Migration an toàn khi hệ thống đang chạy</h2>
+<p>Lambda không dừng khi bạn deploy: code cũ và code mới chạy song song vài phút, và database phục vụ cả hai. Quy tắc:</p>
+<ol>
+<li><b>Mở rộng trước, thu hẹp sau</b> (expand / contract). Đổi tên cột <code>name</code> thành <code>title</code>: thêm cột <code>title</code>, deploy code ghi cả hai cột, chép dữ liệu cũ, deploy code chỉ đọc <code>title</code>, lần sau mới xoá <code>name</code>.</li>
+<li><b>Thêm cột</b>: cho phép NULL hoặc có DEFAULT. PostgreSQL 11 trở lên thêm cột có DEFAULT hằng số rất nhanh.</li>
+<li><b>Tạo index trên bảng lớn</b>: dùng <code>CREATE INDEX CONCURRENTLY</code> để không khoá ghi. Lệnh này không chạy được trong transaction.</li>
+<li><b>Đặt lock_timeout</b>: nếu migration phải chờ khoá quá lâu thì thất bại thay vì làm cả API đứng chờ theo.</li>
+<li>Không xoá cột / bảng mà code đang chạy còn dùng.</li>
+</ol>
+<pre lang="sql" file="migrations/004_tasks_due_idx.sql">
+-- File riêng, chạy ngoài transaction (script cần nhận biết, ví dụ tên có hậu tố _notx)
+SET lock_timeout = '5s';
+CREATE INDEX CONCURRENTLY IF NOT EXISTS tasks_due_date_idx ON tasks (due_date) WHERE status <> 'done';
+</pre>
+<pre lang="py" file="Alembic: index concurrently">
+def upgrade() -> None:
+    with op.get_context().autocommit_block():
+        op.execute("CREATE INDEX CONCURRENTLY IF NOT EXISTS tasks_due_date_idx ON tasks (due_date)")
+</pre>
+
+<h2>Dữ liệu mẫu (seed)</h2>
+<p>Đồng đội mới cần dữ liệu để thử API. Viết script seed riêng, <b>chỉ chạy ở dev / local</b>:</p>
+<pre lang="py" file="scripts/seed.py">
+import os
+import random
+
+import psycopg
+
+OWNER = os.environ.get("SEED_OWNER_SUB", "00000000-0000-0000-0000-000000000001")
+STATUSES = ["todo", "doing", "done"]
+
+with psycopg.connect(os.environ["DATABASE_URL"]) as conn:
+    if "prod" in os.environ.get("STAGE", ""):
+        raise SystemExit("Không seed production")
+    with conn.cursor() as cur:
+        cur.executemany(
+            "INSERT INTO tasks (owner_id, title, status) VALUES (%s, %s, %s)",
+            [(OWNER, f"Công việc mẫu {i}", random.choice(STATUSES)) for i in range(1, 201)],
+        )
+    print("Đã tạo 200 công việc mẫu")
+</pre>
+<p>Đặt <code>SEED_OWNER_SUB</code> bằng <code>sub</code> của tài khoản Cognito dev của bạn để thấy dữ liệu khi đăng nhập trên Angular.</p>
+
+<h2>Index và EXPLAIN: API chậm vì database</h2>
+<p>Khi một API chạy chậm dần theo dữ liệu, 90% là do thiếu index. Đọc kế hoạch truy vấn bằng <code>EXPLAIN ANALYZE</code>:</p>
+<pre lang="sql">
+EXPLAIN ANALYZE
+SELECT id, title FROM tasks WHERE owner_id = '8c2f6a1e-1234-4b5c-9d8e-0a1b2c3d4e5f'
+ORDER BY created_at DESC LIMIT 20;
+</pre>
+<pre lang="out" sim="1">
+Limit  (cost=24918.32..24918.37 rows=20 width=45) (actual time=182.410..182.415 rows=20 loops=1)
+  ->  Sort  (cost=24918.32..24931.10 rows=5110 width=45) (actual time=182.408..182.411 rows=20 loops=1)
+        Sort Key: created_at DESC
+        ->  Seq Scan on tasks  (cost=0.00..24782.00 rows=5110 width=45) (actual time=0.031..180.922 rows=5021 loops=1)
+              Filter: (owner_id = '8c2f6a1e-...'::uuid)
+              Rows Removed by Filter: 994979
+Planning Time: 0.112 ms
+Execution Time: 182.452 ms
+</pre>
+<p><b>Seq Scan</b> + <b>Rows Removed by Filter: 994979</b>: database đọc cả triệu dòng để lấy 20. Thêm index đúng thứ tự cột của <code>WHERE</code> rồi <code>ORDER BY</code>:</p>
+<pre lang="sql">
+CREATE INDEX CONCURRENTLY tasks_owner_created_idx ON tasks (owner_id, created_at DESC);
+</pre>
+<pre lang="out" sim="1">
+Limit  (cost=0.43..8.15 rows=20 width=45) (actual time=0.035..0.071 rows=20 loops=1)
+  ->  Index Scan using tasks_owner_created_idx on tasks  (cost=0.43..1973.40 rows=5110 width=45) (actual time=0.034..0.067 rows=20 loops=1)
+        Index Cond: (owner_id = '8c2f6a1e-...'::uuid)
+Planning Time: 0.140 ms
+Execution Time: 0.092 ms
+</pre>
+<p>Từ 182 ms xuống 0,09 ms. Quy tắc thực tế:</p>
+<ul>
+<li>Cột hay nằm trong <code>WHERE</code>, <code>JOIN ... ON</code>, <code>ORDER BY</code> của API chính thì cần index.</li>
+<li>Index nhiều cột: cột lọc bằng <code>=</code> đứng trước, cột sắp xếp / khoảng đứng sau.</li>
+<li>Khoá ngoại (<code>project_id</code>) <b>không</b> tự có index trong PostgreSQL. Thêm tay.</li>
+<li>Index làm ghi chậm đi một chút và tốn dung lượng. Đừng thêm bừa.</li>
+</ul>
+
+<h2>N+1: lỗi hiệu năng trong code Python</h2>
+<pre lang="py" mark="bad">
+projects = db.fetch_all("SELECT id, name FROM projects WHERE owner_id = %s", (sub,))
+for p in projects:                         # 50 dự án = 50 truy vấn nữa
+    p["task_count"] = db.fetch_one("SELECT count(*) AS n FROM tasks WHERE project_id = %s", (p["id"],))["n"]
+</pre>
+<pre lang="py" mark="good">
+projects = db.fetch_all(
+    """SELECT p.id, p.name, count(t.id) AS task_count
+       FROM projects p LEFT JOIN tasks t ON t.project_id = p.id
+       WHERE p.owner_id = %s
+       GROUP BY p.id, p.name ORDER BY p.name""",
+    (sub,),
+)
+</pre>
+<p>Với Lambda, mỗi truy vấn là một vòng mạng tới RDS (khoảng 1 ms trong cùng AZ, nhiều hơn qua proxy). 50 vòng là 50 ms vô ích, chưa kể tải cho database. Khi cần dữ liệu con cho nhiều dòng cha, lấy tất cả bằng một truy vấn <code>WHERE project_id = ANY(%s)</code> rồi ghép trong Python.</p>
+<pre lang="py">
+ids = [p["id"] for p in projects]
+rows = db.fetch_all("SELECT id, project_id, title FROM tasks WHERE project_id = ANY(%s)", (ids,))
+by_project: dict[int, list] = {}
+for r in rows:
+    by_project.setdefault(r["project_id"], []).append(r)
+for p in projects:
+    p["tasks"] = by_project.get(p["id"], [])
+</pre>
+
+<quiz q="Cần thêm index cho bảng tasks có 5 triệu dòng trên production đang chạy. Cách nào đúng?">
+- CREATE INDEX trong giờ thấp điểm, không sao
++ CREATE INDEX CONCURRENTLY, chạy ngoài transaction, đặt lock_timeout
+- Tắt API, tạo index, bật lại
+- Không cần index, tăng cỡ RDS là được
+? CREATE INDEX thường khoá ghi trên bảng suốt thời gian tạo (có thể vài phút). CONCURRENTLY không khoá ghi.
+</quiz>
+<quiz q="Muốn đổi tên cột name thành title mà không làm lỗi API đang chạy. Cách đúng?">
+- ALTER TABLE ... RENAME COLUMN và deploy code mới cùng lúc
++ Thêm cột title, code ghi cả hai cột, chép dữ liệu, code chỉ dùng title, sau cùng mới xoá name
+- Xoá cột name rồi thêm cột title
+- Sửa trực tiếp trên DBeaver
+? Trong lúc deploy, code cũ và mới chạy cùng lúc. Đổi tên một bước làm code cũ lỗi ngay.
+</quiz>
+
+<details class="ex"><summary>Migration và tối ưu cho tính năng "hạn chót"</summary>
+<p>Viết migration Alembic (hoặc file SQL) thêm cột <code>reminder_sent_at TIMESTAMPTZ</code> vào <code>tasks</code>, và index cho truy vấn của việc chạy nền mỗi 15 phút:</p>
+<pre lang="sql">
+SELECT id, owner_id, title FROM tasks
+WHERE status <> 'done' AND due_date <= CURRENT_DATE + 1 AND reminder_sent_at IS NULL
+LIMIT 500;
+</pre>
+<details class="sol"><summary>Lời giải</summary>
+<pre lang="py">
+def upgrade() -> None:
+    op.execute("ALTER TABLE tasks ADD COLUMN reminder_sent_at TIMESTAMPTZ")
+    with op.get_context().autocommit_block():
+        op.execute("""CREATE INDEX CONCURRENTLY IF NOT EXISTS tasks_due_reminder_idx
+                      ON tasks (due_date) WHERE status <> 'done' AND reminder_sent_at IS NULL""")
+
+
+def downgrade() -> None:
+    op.execute("DROP INDEX IF EXISTS tasks_due_reminder_idx")
+    op.execute("ALTER TABLE tasks DROP COLUMN reminder_sent_at")
+</pre>
+<p>Index một phần (<code>WHERE ...</code>) chỉ chứa những dòng chưa xong và chưa nhắc, rất nhỏ, và nhỏ dần khi việc chạy nền đánh dấu đã gửi.</p>
+</details>
+</details>

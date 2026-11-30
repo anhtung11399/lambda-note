@@ -35,11 +35,243 @@
     <p class="lead">Quản lý thay đổi schema bằng Alembic hoặc file SQL đánh số, chạy migration ở đâu khi dùng Lambda, seed dữ liệu, index, EXPLAIN, N+1.</p>
     <div class="goals"><b>Học xong bài này bạn sẽ:</b><ul><li>Viết và chạy migration an toàn</li><li>Thêm index đúng chỗ</li><li>Không làm sập database khi deploy</li></ul></div>
   </header>
-  <div class="prose"><p>Bài này đang được viết.</p></div>
+  <div class="prose"><h2 id="migration-la-gi-vi-sao-bat-buoc"><a href="#migration-la-gi-vi-sao-bat-buoc" class="anchor" aria-hidden="true">#</a>Migration là gì, vì sao bắt buộc</h2>
+<p>Schema database (bảng, cột, index) thay đổi theo từng tính năng. <b>Migration</b> là các file mô tả từng bước thay đổi, có đánh số / thứ tự, nằm trong Git cùng code. Nhờ đó:</p>
+<ul>
+<li>Database dev, staging, prod luôn có schema giống nhau, dựng lại được từ đầu.</li>
+<li>Biết schema đang ở phiên bản nào, thay đổi nào đã chạy, thay đổi nào chưa.</li>
+<li>Thay đổi schema được review như code.</li>
+</ul>
+<aside class="warn"><p>Không bao giờ sửa schema dev / prod bằng tay trong DBeaver. Đồng đội không biết, migration sau đó chạy lỗi, và không ai dựng lại được database giống production.</p></aside>
+<p>Hai cách phổ biến trong dự án Python:</p>
+<table>
+<tr><th></th><th>File SQL đánh số + script chạy</th><th>Alembic</th></tr>
+<tr><td>Cách viết</td><td><code>001_tasks.sql</code>, <code>002_projects.sql</code>... SQL thuần</td><td>File Python có hàm <code>upgrade()</code> / <code>downgrade()</code></td></tr>
+<tr><td>Theo dõi đã chạy</td><td>Bảng <code>schema_migrations</code> tự quản lý</td><td>Bảng <code>alembic_version</code></td></tr>
+<tr><td>Hợp với</td><td>Đội quen SQL, không dùng ORM</td><td>Dự án dùng SQLAlchemy, cần downgrade, nhiều nhánh</td></tr>
+</table>
+
+<h2 id="cach-1-file-sql-danh-so"><a href="#cach-1-file-sql-danh-so" class="anchor" aria-hidden="true">#</a>Cách 1: file SQL đánh số</h2>
+<div class="code"><div class="code-h"><span>cấu trúc</span><button class="copy" type="button">Sao chép</button></div><pre><code>migrations/
+├── 001_tasks.sql
+├── 002_projects.sql
+└── 003_tasks_add_priority.sql
+scripts/
+└── migrate.py</code></pre></div>
+<div class="code"><div class="code-h"><span>scripts/migrate.py</span><button class="copy" type="button">Sao chép</button></div><pre><code><span class="s">&quot;&quot;&quot;Chạy các file migrations/*.sql chưa chạy, theo thứ tự tên. Mỗi file một transaction.&quot;&quot;&quot;</span>
+<span class="k">import</span> os
+<span class="k">import</span> pathlib
+<span class="k">import</span> sys
+
+<span class="k">import</span> psycopg
+
+DIR = pathlib.<span class="f">Path</span>(__file__).<span class="f">resolve</span>().parent.parent / <span class="s">&quot;migrations&quot;</span>
+
+
+<span class="k">def</span> <span class="f">main</span>(dsn: <span class="t">str</span>) -&gt; <span class="k">None</span>:
+    <span class="k">with</span> psycopg.<span class="f">connect</span>(dsn, autocommit=<span class="k">True</span>) <span class="k">as</span> conn:
+        conn.<span class="f">execute</span>(<span class="s">&quot;&quot;&quot;CREATE TABLE IF NOT EXISTS schema_migrations (
+                            version TEXT PRIMARY KEY, applied_at TIMESTAMPTZ NOT NULL DEFAULT now())&quot;&quot;&quot;</span>)
+        <span class="c"># khoá để hai người / hai pipeline không chạy migration cùng lúc</span>
+        conn.<span class="f">execute</span>(<span class="s">&quot;SELECT pg_advisory_lock(727274)&quot;</span>)
+        <span class="k">try</span>:
+            done = {r[<span class="n">0</span>] <span class="k">for</span> r <span class="k">in</span> conn.<span class="f">execute</span>(<span class="s">&quot;SELECT version FROM schema_migrations&quot;</span>)}
+            <span class="k">for</span> f <span class="k">in</span> <span class="b">sorted</span>(DIR.<span class="f">glob</span>(<span class="s">&quot;*.sql&quot;</span>)):
+                <span class="k">if</span> f.name <span class="k">in</span> done:
+                    <span class="k">continue</span>
+                <span class="b">print</span>(<span class="s">f&quot;Chạy {f.name} ...&quot;</span>, flush=<span class="k">True</span>)
+                <span class="k">with</span> conn.<span class="f">transaction</span>():
+                    conn.<span class="f">execute</span>(f.<span class="f">read_text</span>(encoding=<span class="s">&quot;utf-8&quot;</span>))
+                    conn.<span class="f">execute</span>(<span class="s">&quot;INSERT INTO schema_migrations (version) VALUES (%s)&quot;</span>, (f.name,))
+            <span class="b">print</span>(<span class="s">&quot;Database đã ở phiên bản mới nhất&quot;</span>)
+        <span class="k">finally</span>:
+            conn.<span class="f">execute</span>(<span class="s">&quot;SELECT pg_advisory_unlock(727274)&quot;</span>)
+
+
+<span class="k">if</span> __name__ == <span class="s">&quot;__main__&quot;</span>:
+    <span class="f">main</span>(os.environ.<span class="f">get</span>(<span class="s">&quot;DATABASE_URL&quot;</span>) <span class="k">or</span> sys.argv[<span class="n">1</span>])</code></pre></div>
+<div class="code"><div class="code-h"><span>PowerShell (Windows)</span><button class="copy" type="button">Sao chép</button></div><pre><code><span class="c"># đường hầm dev đang mở ở cổng 15432 (bài 11)</span>
+$env:DATABASE_URL = <span class="s">&quot;postgresql://postgres:$($secret.password)@localhost:15432/appdb?sslmode=require&quot;</span>
+<span class="k">python</span> scripts/migrate.<span class="k">py</span></code></pre></div>
+<div class="term sim" role="img" aria-label="Terminal — kết quả minh hoạ"><div class="term-h"><i></i><i></i><i></i><span>Terminal — kết quả minh hoạ</span><b class="term-sim">Mô phỏng</b></div><pre>Chạy 002_projects.sql ...
+Chạy 003_tasks_add_priority.sql ...
+Database đã ở phiên bản mới nhất</pre></div>
+<aside class="warn"><p>Mật khẩu có ký tự đặc biệt (<code>@ : / ?</code>) làm hỏng URL. Mã hoá trước: <code>python -c "import urllib.parse,sys; print(urllib.parse.quote(sys.argv[1], safe=''))" "mật-khẩu"</code>, hoặc truyền từng tham số <code>host=... password=...</code> thay vì URL.</p></aside>
+
+<h2 id="cach-2-alembic"><a href="#cach-2-alembic" class="anchor" aria-hidden="true">#</a>Cách 2: Alembic</h2>
+<div class="code"><div class="code-h"><span>PowerShell (Windows)</span><button class="copy" type="button">Sao chép</button></div><pre><code><span class="k">pip</span> install alembic <span class="s">&quot;sqlalchemy&gt;=2&quot;</span> <span class="s">&quot;psycopg[binary]&quot;</span>
+alembic init migrations</code></pre></div>
+<p>Sửa <code>migrations/env.py</code> để đọc URL từ biến môi trường thay vì ghi cứng trong <code>alembic.ini</code>:</p>
+<div class="code"><div class="code-h"><span>migrations/env.py (đoạn đầu)</span><button class="copy" type="button">Sao chép</button></div><pre><code><span class="k">import</span> os
+<span class="k">from</span> alembic <span class="k">import</span> context
+
+config = context.config
+config.<span class="f">set_main_option</span>(<span class="s">&quot;sqlalchemy.url&quot;</span>, os.environ[<span class="s">&quot;DATABASE_URL&quot;</span>].<span class="f">replace</span>(<span class="s">&quot;postgresql://&quot;</span>, <span class="s">&quot;postgresql+psycopg://&quot;</span>, <span class="n">1</span>))
+target_metadata = <span class="k">None</span>   <span class="c"># không dùng autogenerate từ model ORM</span></code></pre></div>
+<div class="code"><div class="code-h"><span>PowerShell (Windows)</span><button class="copy" type="button">Sao chép</button></div><pre><code>alembic revision -m <span class="s">&quot;tasks add priority&quot;</span></code></pre></div>
+<div class="code"><div class="code-h"><span>migrations/versions/3f2a1c_tasks_add_priority.py</span><button class="copy" type="button">Sao chép</button></div><pre><code><span class="s">&quot;&quot;&quot;tasks add priority&quot;&quot;&quot;</span>
+<span class="k">from</span> alembic <span class="k">import</span> op
+
+revision = <span class="s">&quot;3f2a1c&quot;</span>
+down_revision = <span class="s">&quot;9b81d0&quot;</span>      <span class="c"># migration trước đó, Alembic tự điền</span>
+
+
+<span class="k">def</span> <span class="f">upgrade</span>() -&gt; <span class="k">None</span>:
+    op.<span class="f">execute</span>(<span class="s">&quot;ALTER TABLE tasks ADD COLUMN priority TEXT NOT NULL DEFAULT 'medium'&quot;</span>)
+    op.<span class="f">execute</span>(<span class="s">&quot;ALTER TABLE tasks ADD CONSTRAINT tasks_priority_chk CHECK (priority IN ('low','medium','high'))&quot;</span>)
+
+
+<span class="k">def</span> <span class="f">downgrade</span>() -&gt; <span class="k">None</span>:
+    op.<span class="f">execute</span>(<span class="s">&quot;ALTER TABLE tasks DROP CONSTRAINT tasks_priority_chk&quot;</span>)
+    op.<span class="f">execute</span>(<span class="s">&quot;ALTER TABLE tasks DROP COLUMN priority&quot;</span>)</code></pre></div>
+<div class="code"><div class="code-h"><span>PowerShell (Windows)</span><button class="copy" type="button">Sao chép</button></div><pre><code>alembic upgrade head       <span class="c"># chạy tới mới nhất</span>
+alembic current            <span class="c"># đang ở phiên bản nào</span>
+alembic history            <span class="c"># danh sách migration</span>
+alembic downgrade -<span class="n">1</span>       <span class="c"># lùi một bước (chỉ ở dev)</span></code></pre></div>
+
+<h2 id="chay-migration-o-dau-khi-he-thong-la-serverless"><a href="#chay-migration-o-dau-khi-he-thong-la-serverless" class="anchor" aria-hidden="true">#</a>Chạy migration ở đâu khi hệ thống là serverless</h2>
+<p>Database nằm trong private subnet, nên công cụ chạy migration phải vào được VPC.</p>
+<table>
+<tr><th>Cách</th><th>Hợp với</th></tr>
+<tr><td>Từ máy dev qua đường hầm SSM</td><td>Môi trường dev, đội nhỏ. Không dùng cho production</td></tr>
+<tr><td><b>Một hàm Lambda "migrate"</b> trong VPC, đóng gói kèm file migration, pipeline gọi nó sau khi deploy</td><td>Rất phổ biến trong dự án Lambda. Không cần hạ tầng thêm</td></tr>
+<tr><td>CodeBuild / GitHub Actions runner trong VPC</td><td>Đội có sẵn hạ tầng CI trong VPC</td></tr>
+</table>
+<div class="code"><div class="code-h"><span>migrate_fn/app.py</span><button class="copy" type="button">Sao chép</button></div><pre><code><span class="k">import</span> json
+<span class="k">import</span> os
+
+<span class="k">import</span> boto3
+<span class="k">from</span> psycopg.conninfo <span class="k">import</span> make_conninfo
+
+<span class="k">import</span> migrate   <span class="c"># scripts/migrate.py được chép vào gói</span>
+
+_sm = boto3.<span class="f">client</span>(<span class="s">&quot;secretsmanager&quot;</span>)
+
+
+<span class="k">def</span> <span class="f">handler</span>(event, context):
+    s = json.<span class="f">loads</span>(_sm.<span class="f">get_secret_value</span>(SecretId=os.environ[<span class="s">&quot;DB_SECRET_ARN&quot;</span>])[<span class="s">&quot;SecretString&quot;</span>])
+    dsn = <span class="f">make_conninfo</span>(
+        host=os.environ[<span class="s">&quot;DB_HOST&quot;</span>], port=<span class="n">5432</span>, dbname=os.environ[<span class="s">&quot;DB_NAME&quot;</span>],
+        user=s[<span class="s">&quot;username&quot;</span>], password=s[<span class="s">&quot;password&quot;</span>], sslmode=<span class="s">&quot;require&quot;</span>,
+    )
+    migrate.<span class="f">main</span>(dsn)
+    <span class="k">return</span> {<span class="s">&quot;ok&quot;</span>: <span class="k">True</span>}</code></pre></div>
+<div class="code"><div class="code-h"><span>PowerShell (Windows)</span><button class="copy" type="button">Sao chép</button></div><pre><code><span class="c"># sau khi sam deploy xong</span>
+<span class="k">aws</span> lambda invoke --function-name migrate-dev --cli-read-timeout <span class="n">900</span> out.json; Get-Content out.json</code></pre></div>
+<p>Đặt timeout cho hàm migrate dài (ví dụ 5 đến 15 phút), và chỉ pipeline / người có quyền mới được gọi nó.</p>
+
+<h2 id="migration-an-toan-khi-he-thong-dang-chay"><a href="#migration-an-toan-khi-he-thong-dang-chay" class="anchor" aria-hidden="true">#</a>Migration an toàn khi hệ thống đang chạy</h2>
+<p>Lambda không dừng khi bạn deploy: code cũ và code mới chạy song song vài phút, và database phục vụ cả hai. Quy tắc:</p>
+<ol>
+<li><b>Mở rộng trước, thu hẹp sau</b> (expand / contract). Đổi tên cột <code>name</code> thành <code>title</code>: thêm cột <code>title</code>, deploy code ghi cả hai cột, chép dữ liệu cũ, deploy code chỉ đọc <code>title</code>, lần sau mới xoá <code>name</code>.</li>
+<li><b>Thêm cột</b>: cho phép NULL hoặc có DEFAULT. PostgreSQL 11 trở lên thêm cột có DEFAULT hằng số rất nhanh.</li>
+<li><b>Tạo index trên bảng lớn</b>: dùng <code>CREATE INDEX CONCURRENTLY</code> để không khoá ghi. Lệnh này không chạy được trong transaction.</li>
+<li><b>Đặt lock_timeout</b>: nếu migration phải chờ khoá quá lâu thì thất bại thay vì làm cả API đứng chờ theo.</li>
+<li>Không xoá cột / bảng mà code đang chạy còn dùng.</li>
+</ol>
+<div class="code"><div class="code-h"><span>migrations/004_tasks_due_idx.sql</span><button class="copy" type="button">Sao chép</button></div><pre><code><span class="c">-- File riêng, chạy ngoài transaction (script cần nhận biết, ví dụ tên có hậu tố _notx)</span>
+<span class="k">SET</span> lock_timeout = <span class="s">'5s'</span>;
+<span class="k">CREATE</span> <span class="k">INDEX</span> CONCURRENTLY <span class="k">IF</span> <span class="k">NOT</span> <span class="k">EXISTS</span> tasks_due_date_idx <span class="k">ON</span> tasks (due_date) <span class="k">WHERE</span> status &lt;&gt; <span class="s">'done'</span>;</code></pre></div>
+<div class="code"><div class="code-h"><span>Alembic: index concurrently</span><button class="copy" type="button">Sao chép</button></div><pre><code><span class="k">def</span> <span class="f">upgrade</span>() -&gt; <span class="k">None</span>:
+    <span class="k">with</span> op.<span class="f">get_context</span>().<span class="f">autocommit_block</span>():
+        op.<span class="f">execute</span>(<span class="s">&quot;CREATE INDEX CONCURRENTLY IF NOT EXISTS tasks_due_date_idx ON tasks (due_date)&quot;</span>)</code></pre></div>
+
+<h2 id="du-lieu-mau-seed"><a href="#du-lieu-mau-seed" class="anchor" aria-hidden="true">#</a>Dữ liệu mẫu (seed)</h2>
+<p>Đồng đội mới cần dữ liệu để thử API. Viết script seed riêng, <b>chỉ chạy ở dev / local</b>:</p>
+<div class="code"><div class="code-h"><span>scripts/seed.py</span><button class="copy" type="button">Sao chép</button></div><pre><code><span class="k">import</span> os
+<span class="k">import</span> random
+
+<span class="k">import</span> psycopg
+
+OWNER = os.environ.<span class="f">get</span>(<span class="s">&quot;SEED_OWNER_SUB&quot;</span>, <span class="s">&quot;00000000-0000-0000-0000-000000000001&quot;</span>)
+STATUSES = [<span class="s">&quot;todo&quot;</span>, <span class="s">&quot;doing&quot;</span>, <span class="s">&quot;done&quot;</span>]
+
+<span class="k">with</span> psycopg.<span class="f">connect</span>(os.environ[<span class="s">&quot;DATABASE_URL&quot;</span>]) <span class="k">as</span> conn:
+    <span class="k">if</span> <span class="s">&quot;prod&quot;</span> <span class="k">in</span> os.environ.<span class="f">get</span>(<span class="s">&quot;STAGE&quot;</span>, <span class="s">&quot;&quot;</span>):
+        <span class="k">raise</span> <span class="f">SystemExit</span>(<span class="s">&quot;Không seed production&quot;</span>)
+    <span class="k">with</span> conn.<span class="f">cursor</span>() <span class="k">as</span> cur:
+        cur.<span class="f">executemany</span>(
+            <span class="s">&quot;INSERT INTO tasks (owner_id, title, status) VALUES (%s, %s, %s)&quot;</span>,
+            [(OWNER, <span class="s">f&quot;Công việc mẫu {i}&quot;</span>, random.<span class="f">choice</span>(STATUSES)) <span class="k">for</span> i <span class="k">in</span> <span class="b">range</span>(<span class="n">1</span>, <span class="n">201</span>)],
+        )
+    <span class="b">print</span>(<span class="s">&quot;Đã tạo 200 công việc mẫu&quot;</span>)</code></pre></div>
+<p>Đặt <code>SEED_OWNER_SUB</code> bằng <code>sub</code> của tài khoản Cognito dev của bạn để thấy dữ liệu khi đăng nhập trên Angular.</p>
+
+<h2 id="index-va-explain-api-cham-vi-database"><a href="#index-va-explain-api-cham-vi-database" class="anchor" aria-hidden="true">#</a>Index và EXPLAIN: API chậm vì database</h2>
+<p>Khi một API chạy chậm dần theo dữ liệu, 90% là do thiếu index. Đọc kế hoạch truy vấn bằng <code>EXPLAIN ANALYZE</code>:</p>
+<div class="code"><div class="code-h"><span>SQL</span><button class="copy" type="button">Sao chép</button></div><pre><code><span class="k">EXPLAIN</span> <span class="k">ANALYZE</span>
+<span class="k">SELECT</span> id, title <span class="k">FROM</span> tasks <span class="k">WHERE</span> owner_id = <span class="s">'8c2f6a1e-1234-4b5c-9d8e-0a1b2c3d4e5f'</span>
+<span class="k">ORDER</span> <span class="k">BY</span> created_at <span class="k">DESC</span> <span class="k">LIMIT</span> <span class="n">20</span>;</code></pre></div>
+<div class="term sim" role="img" aria-label="Terminal — kết quả minh hoạ"><div class="term-h"><i></i><i></i><i></i><span>Terminal — kết quả minh hoạ</span><b class="term-sim">Mô phỏng</b></div><pre>Limit  (cost=24918.32..24918.37 rows=20 width=45) (actual time=182.410..182.415 rows=20 loops=1)
+  -&gt;  Sort  (cost=24918.32..24931.10 rows=5110 width=45) (actual time=182.408..182.411 rows=20 loops=1)
+        Sort Key: created_at DESC
+        -&gt;  Seq Scan on tasks  (cost=0.00..24782.00 rows=5110 width=45) (actual time=0.031..180.922 rows=5021 loops=1)
+              Filter: (owner_id = '8c2f6a1e-...'::uuid)
+              Rows Removed by Filter: 994979
+Planning Time: 0.112 ms
+Execution Time: 182.452 ms</pre></div>
+<p><b>Seq Scan</b> + <b>Rows Removed by Filter: 994979</b>: database đọc cả triệu dòng để lấy 20. Thêm index đúng thứ tự cột của <code>WHERE</code> rồi <code>ORDER BY</code>:</p>
+<div class="code"><div class="code-h"><span>SQL</span><button class="copy" type="button">Sao chép</button></div><pre><code><span class="k">CREATE</span> <span class="k">INDEX</span> CONCURRENTLY tasks_owner_created_idx <span class="k">ON</span> tasks (owner_id, created_at <span class="k">DESC</span>);</code></pre></div>
+<div class="term sim" role="img" aria-label="Terminal — kết quả minh hoạ"><div class="term-h"><i></i><i></i><i></i><span>Terminal — kết quả minh hoạ</span><b class="term-sim">Mô phỏng</b></div><pre>Limit  (cost=0.43..8.15 rows=20 width=45) (actual time=0.035..0.071 rows=20 loops=1)
+  -&gt;  Index Scan using tasks_owner_created_idx on tasks  (cost=0.43..1973.40 rows=5110 width=45) (actual time=0.034..0.067 rows=20 loops=1)
+        Index Cond: (owner_id = '8c2f6a1e-...'::uuid)
+Planning Time: 0.140 ms
+Execution Time: 0.092 ms</pre></div>
+<p>Từ 182 ms xuống 0,09 ms. Quy tắc thực tế:</p>
+<ul>
+<li>Cột hay nằm trong <code>WHERE</code>, <code>JOIN ... ON</code>, <code>ORDER BY</code> của API chính thì cần index.</li>
+<li>Index nhiều cột: cột lọc bằng <code>=</code> đứng trước, cột sắp xếp / khoảng đứng sau.</li>
+<li>Khoá ngoại (<code>project_id</code>) <b>không</b> tự có index trong PostgreSQL. Thêm tay.</li>
+<li>Index làm ghi chậm đi một chút và tốn dung lượng. Đừng thêm bừa.</li>
+</ul>
+
+<h2 id="n-1-loi-hieu-nang-trong-code-python"><a href="#n-1-loi-hieu-nang-trong-code-python" class="anchor" aria-hidden="true">#</a>N+1: lỗi hiệu năng trong code Python</h2>
+<div class="code bad"><div class="code-h"><span>Python</span><span class="mark bad">Sai / nguy hiểm</span><button class="copy" type="button">Sao chép</button></div><pre><code>projects = db.<span class="f">fetch_all</span>(<span class="s">&quot;SELECT id, name FROM projects WHERE owner_id = %s&quot;</span>, (sub,))
+<span class="k">for</span> p <span class="k">in</span> projects:                         <span class="c"># 50 dự án = 50 truy vấn nữa</span>
+    p[<span class="s">&quot;task_count&quot;</span>] = db.<span class="f">fetch_one</span>(<span class="s">&quot;SELECT count(*) AS n FROM tasks WHERE project_id = %s&quot;</span>, (p[<span class="s">&quot;id&quot;</span>],))[<span class="s">&quot;n&quot;</span>]</code></pre></div>
+<div class="code good"><div class="code-h"><span>Python</span><span class="mark good">Đúng / nên làm</span><button class="copy" type="button">Sao chép</button></div><pre><code>projects = db.<span class="f">fetch_all</span>(
+    <span class="s">&quot;&quot;&quot;SELECT p.id, p.name, count(t.id) AS task_count
+       FROM projects p LEFT JOIN tasks t ON t.project_id = p.id
+       WHERE p.owner_id = %s
+       GROUP BY p.id, p.name ORDER BY p.name&quot;&quot;&quot;</span>,
+    (sub,),
+)</code></pre></div>
+<p>Với Lambda, mỗi truy vấn là một vòng mạng tới RDS (khoảng 1 ms trong cùng AZ, nhiều hơn qua proxy). 50 vòng là 50 ms vô ích, chưa kể tải cho database. Khi cần dữ liệu con cho nhiều dòng cha, lấy tất cả bằng một truy vấn <code>WHERE project_id = ANY(%s)</code> rồi ghép trong Python.</p>
+<div class="code"><div class="code-h"><span>Python</span><button class="copy" type="button">Sao chép</button></div><pre><code>ids = [p[<span class="s">&quot;id&quot;</span>] <span class="k">for</span> p <span class="k">in</span> projects]
+rows = db.<span class="f">fetch_all</span>(<span class="s">&quot;SELECT id, project_id, title FROM tasks WHERE project_id = ANY(%s)&quot;</span>, (ids,))
+by_project: <span class="t">dict</span>[<span class="t">int</span>, <span class="t">list</span>] = {}
+<span class="k">for</span> r <span class="k">in</span> rows:
+    by_project.<span class="f">setdefault</span>(r[<span class="s">&quot;project_id&quot;</span>], []).<span class="f">append</span>(r)
+<span class="k">for</span> p <span class="k">in</span> projects:
+    p[<span class="s">&quot;tasks&quot;</span>] = by_project.<span class="f">get</span>(p[<span class="s">&quot;id&quot;</span>], [])</code></pre></div>
+
+<div class="quiz"><p class="qq"><b>Câu hỏi nhanh.</b> Cần thêm index cho bảng tasks có 5 triệu dòng trên production đang chạy. Cách nào đúng?</p><div class="qo"><button type="button" class="opt">CREATE INDEX trong giờ thấp điểm, không sao</button><button type="button" class="opt" data-ok>CREATE INDEX CONCURRENTLY, chạy ngoài transaction, đặt lock_timeout</button><button type="button" class="opt">Tắt API, tạo index, bật lại</button><button type="button" class="opt">Không cần index, tăng cỡ RDS là được</button></div><p class="why" hidden>CREATE INDEX thường khoá ghi trên bảng suốt thời gian tạo (có thể vài phút). CONCURRENTLY không khoá ghi.</p></div>
+<div class="quiz"><p class="qq"><b>Câu hỏi nhanh.</b> Muốn đổi tên cột name thành title mà không làm lỗi API đang chạy. Cách đúng?</p><div class="qo"><button type="button" class="opt">ALTER TABLE ... RENAME COLUMN và deploy code mới cùng lúc</button><button type="button" class="opt" data-ok>Thêm cột title, code ghi cả hai cột, chép dữ liệu, code chỉ dùng title, sau cùng mới xoá name</button><button type="button" class="opt">Xoá cột name rồi thêm cột title</button><button type="button" class="opt">Sửa trực tiếp trên DBeaver</button></div><p class="why" hidden>Trong lúc deploy, code cũ và mới chạy cùng lúc. Đổi tên một bước làm code cũ lỗi ngay.</p></div>
+
+<details class="ex"><summary>Migration và tối ưu cho tính năng "hạn chót"</summary>
+<p>Viết migration Alembic (hoặc file SQL) thêm cột <code>reminder_sent_at TIMESTAMPTZ</code> vào <code>tasks</code>, và index cho truy vấn của việc chạy nền mỗi 15 phút:</p>
+<div class="code"><div class="code-h"><span>SQL</span><button class="copy" type="button">Sao chép</button></div><pre><code><span class="k">SELECT</span> id, owner_id, title <span class="k">FROM</span> tasks
+<span class="k">WHERE</span> status &lt;&gt; <span class="s">'done'</span> <span class="k">AND</span> due_date &lt;= CURRENT_DATE + <span class="n">1</span> <span class="k">AND</span> reminder_sent_at <span class="k">IS</span> <span class="k">NULL</span>
+<span class="k">LIMIT</span> <span class="n">500</span>;</code></pre></div>
+<details class="sol"><summary>Lời giải</summary>
+<div class="code"><div class="code-h"><span>Python</span><button class="copy" type="button">Sao chép</button></div><pre><code><span class="k">def</span> <span class="f">upgrade</span>() -&gt; <span class="k">None</span>:
+    op.<span class="f">execute</span>(<span class="s">&quot;ALTER TABLE tasks ADD COLUMN reminder_sent_at TIMESTAMPTZ&quot;</span>)
+    <span class="k">with</span> op.<span class="f">get_context</span>().<span class="f">autocommit_block</span>():
+        op.<span class="f">execute</span>(<span class="s">&quot;&quot;&quot;CREATE INDEX CONCURRENTLY IF NOT EXISTS tasks_due_reminder_idx
+                      ON tasks (due_date) WHERE status &lt;&gt; 'done' AND reminder_sent_at IS NULL&quot;&quot;&quot;</span>)
+
+
+<span class="k">def</span> <span class="f">downgrade</span>() -&gt; <span class="k">None</span>:
+    op.<span class="f">execute</span>(<span class="s">&quot;DROP INDEX IF EXISTS tasks_due_reminder_idx&quot;</span>)
+    op.<span class="f">execute</span>(<span class="s">&quot;ALTER TABLE tasks DROP COLUMN reminder_sent_at&quot;</span>)</code></pre></div>
+<p>Index một phần (<code>WHERE ...</code>) chỉ chứa những dòng chưa xong và chưa nhắc, rất nhỏ, và nhỏ dần khi việc chạy nền đánh dấu đã gửi.</p>
+</details>
+</details>
+</div>
   <div class="done-box"><button class="done-btn" type="button" data-slug="migration-du-lieu">Đánh dấu đã học xong bài này</button></div>
   <nav class="pn"><a class="prev" href="rds-tu-windows.html"><small>Bài trước</small>Kết nối RDS từ máy Windows</a><a class="next" href="cognito.html"><small>Bài tiếp theo</small>Cognito: user pool, token và nhóm</a></nav>
 </article></main>
-  
+  <nav class="toc" aria-label="Trong bài này"><div class="toc-h">Trong bài này</div><a href="#migration-la-gi-vi-sao-bat-buoc">Migration là gì, vì sao bắt buộc</a><a href="#cach-1-file-sql-danh-so">Cách 1: file SQL đánh số</a><a href="#cach-2-alembic">Cách 2: Alembic</a><a href="#chay-migration-o-dau-khi-he-thong-la-serverless">Chạy migration ở đâu khi hệ thống là serverless</a><a href="#migration-an-toan-khi-he-thong-dang-chay">Migration an toàn khi hệ thống đang chạy</a><a href="#du-lieu-mau-seed">Dữ liệu mẫu (seed)</a><a href="#index-va-explain-api-cham-vi-database">Index và EXPLAIN: API chậm vì database</a><a href="#n-1-loi-hieu-nang-trong-code-python">N+1: lỗi hiệu năng trong code Python</a></nav>
 </div>
 </body>
 </html>
