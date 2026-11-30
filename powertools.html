@@ -1,0 +1,312 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Bài 08: Powertools for AWS Lambda (Python) · Lambda Python từ A đến Z</title>
+<meta name="description" content="Logger có cấu trúc, Tracer, Metrics, Event Handler, Parameters / Secrets, Idempotency, Batch, Validation. Bộ công cụ mà gần như mọi dự án Lambda Python dùng.">
+<meta name="theme-color" content="#EC7211">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+<script src="theme.js"></script>
+<script src="app.js" defer></script>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs><marker id="ar" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" class="mk"/></marker></defs></svg>
+<header class="top">
+  <button class="menu" type="button" aria-label="Mở danh sách bài"><span></span><span></span><span></span></button>
+  <a class="brand" href="index.html"><img src="favicon.svg" alt="" width="28" height="28">Lambda <b>Python</b></a>
+  <nav class="topnav"><a href="index.html#lo-trinh">Lộ trình</a><a href="lenh-hay-dung.html">Lệnh hay dùng</a><a href="loi-thuong-gap.html">Lỗi thường gặp</a><a href="thuat-ngu.html">Thuật ngữ</a></nav>
+  <button class="theme" type="button" aria-label="Đổi giao diện sáng / tối"><svg viewBox="0 0 24 24" width="20" height="20"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z" fill="currentColor"/></svg></button>
+</header>
+<div class="layout">
+  <aside class="side" aria-label="Danh sách bài">
+    <div class="prog"><div class="prog-t"><span>Tiến độ</span><b class="prog-n">0/27</b></div><div class="prog-b"><i></i></div></div>
+    <div class="sb-phase"><div class="sb-ph" style="--pc:#64748b"><span>Chặng 0</span> Khởi động</div><ol><li><a href="lo-trinh.html" data-slug="lo-trinh"><i class="dot"></i><span class="no">00</span><span class="tx">Serverless và kiến trúc dự án của bạn</span></a></li><li><a href="aws-nen-tang.html" data-slug="aws-nen-tang"><i class="dot"></i><span class="no">01</span><span class="tx">Tài khoản AWS, IAM và AWS CLI trên Windows</span></a></li></ol></div><div class="sb-phase"><div class="sb-ph" style="--pc:#3776ab"><span>Chặng 1</span> Python cho Lambda</div><ol><li><a href="python-co-ban.html" data-slug="python-co-ban"><i class="dot"></i><span class="no">02</span><span class="tx">Python nhanh cho người đã biết TypeScript</span></a></li><li><a href="python-backend.html" data-slug="python-backend"><i class="dot"></i><span class="no">03</span><span class="tx">Python viết backend: typing, pydantic, lỗi, logging</span></a></li></ol></div><div class="sb-phase"><div class="sb-ph" style="--pc:#ec7211"><span>Chặng 2</span> Lambda và API</div><ol><li><a href="lambda-hoat-dong.html" data-slug="lambda-hoat-dong"><i class="dot"></i><span class="no">04</span><span class="tx">Lambda chạy thế nào</span></a></li><li><a href="ham-dau-tien.html" data-slug="ham-dau-tien"><i class="dot"></i><span class="no">05</span><span class="tx">Hàm Lambda đầu tiên: Console, CLI và log</span></a></li><li><a href="api-gateway.html" data-slug="api-gateway"><i class="dot"></i><span class="no">06</span><span class="tx">API Gateway + Lambda: từ request tới response</span></a></li><li><a href="to-chuc-code.html" data-slug="to-chuc-code"><i class="dot"></i><span class="no">07</span><span class="tx">Tổ chức code một API Lambda thật</span></a></li><li><a href="powertools.html" data-slug="powertools" aria-current="page"><i class="dot"></i><span class="no">08</span><span class="tx">Powertools for AWS Lambda (Python)</span></a></li></ol></div><div class="sb-phase"><div class="sb-ph" style="--pc:#059669"><span>Chặng 3</span> Dữ liệu với RDS</div><ol><li><a href="vpc-rds.html" data-slug="vpc-rds"><i class="dot"></i><span class="no">09</span><span class="tx">Mạng cho RDS: VPC, security group, Lambda trong VPC</span></a></li><li><a href="python-postgres.html" data-slug="python-postgres"><i class="dot"></i><span class="no">10</span><span class="tx">Lambda nói chuyện với RDS: kết nối, truy vấn, transaction</span></a></li><li><a href="rds-tu-windows.html" data-slug="rds-tu-windows"><i class="dot"></i><span class="no">11</span><span class="tx">Kết nối RDS từ máy Windows</span></a></li><li><a href="migration-du-lieu.html" data-slug="migration-du-lieu"><i class="dot"></i><span class="no">12</span><span class="tx">Migration, dữ liệu mẫu và tối ưu truy vấn</span></a></li></ol></div><div class="sb-phase"><div class="sb-ph" style="--pc:#dc2626"><span>Chặng 4</span> Cognito và Angular</div><ol><li><a href="cognito.html" data-slug="cognito"><i class="dot"></i><span class="no">13</span><span class="tx">Cognito: user pool, token và nhóm</span></a></li><li><a href="phan-quyen-api.html" data-slug="phan-quyen-api"><i class="dot"></i><span class="no">14</span><span class="tx">Bảo vệ API: authorizer, claims và phân quyền</span></a></li><li><a href="angular-amplify.html" data-slug="angular-amplify"><i class="dot"></i><span class="no">15</span><span class="tx">Angular gọi API Lambda qua Amplify</span></a></li></ol></div><div class="sb-phase"><div class="sb-ph" style="--pc:#7c3aed"><span>Chặng 5</span> Đóng gói, deploy, vận hành</div><ol><li><a href="dong-goi.html" data-slug="dong-goi"><i class="dot"></i><span class="no">16</span><span class="tx">Đóng gói thư viện trên Windows: zip, layer, container</span></a></li><li><a href="sam.html" data-slug="sam"><i class="dot"></i><span class="no">17</span><span class="tx">Hạ tầng dạng code với AWS SAM</span></a></li><li><a href="amplify-backend.html" data-slug="amplify-backend"><i class="dot"></i><span class="no">18</span><span class="tx">Lambda Python trong dự án Amplify (Gen 1 và Gen 2)</span></a></li><li><a href="test.html" data-slug="test"><i class="dot"></i><span class="no">19</span><span class="tx">Test Lambda: pytest, moto, database thật, debug</span></a></li><li><a href="ci-cd.html" data-slug="ci-cd"><i class="dot"></i><span class="no">20</span><span class="tx">Nhiều môi trường và CI/CD</span></a></li><li><a href="giam-sat.html" data-slug="giam-sat"><i class="dot"></i><span class="no">21</span><span class="tx">Giám sát và gỡ lỗi production</span></a></li><li><a href="hieu-nang-chi-phi.html" data-slug="hieu-nang-chi-phi"><i class="dot"></i><span class="no">22</span><span class="tx">Hiệu năng và chi phí</span></a></li><li><a href="bat-dong-bo.html" data-slug="bat-dong-bo"><i class="dot"></i><span class="no">23</span><span class="tx">Việc chạy nền: SQS, EventBridge, S3, Step Functions</span></a></li><li><a href="bao-mat.html" data-slug="bao-mat"><i class="dot"></i><span class="no">24</span><span class="tx">Bảo mật cho API serverless</span></a></li></ol></div><div class="sb-phase"><div class="sb-ph" style="--pc:#0f766e"><span>Chặng 6</span> Dự án thật</div><ol><li><a href="du-an.html" data-slug="du-an"><i class="dot"></i><span class="no">25</span><span class="tx">Dự án: hệ thống &quot;Quản lý công việc&quot; từ A đến Z</span></a></li><li><a href="vao-du-an.html" data-slug="vao-du-an"><i class="dot"></i><span class="no">26</span><span class="tx">Ngày đầu vào dự án Amplify có sẵn</span></a></li></ol></div><div class="sb-phase"><div class="sb-ph" style="--pc:#64748b"><span>Tra cứu</span></div><ol><li><a href="lenh-hay-dung.html"><i class="dot plain"></i><span class="tx">Lệnh hay dùng hằng ngày</span></a></li><li><a href="loi-thuong-gap.html"><i class="dot plain"></i><span class="tx">Lỗi thường gặp và cách sửa</span></a></li><li><a href="thuat-ngu.html"><i class="dot plain"></i><span class="tx">Từ điển thuật ngữ serverless</span></a></li></ol></div>
+  </aside>
+  <div class="scrim"></div>
+  <main id="main"><article class="lesson" data-slug="powertools">
+  <header class="l-head">
+    <div class="l-meta"><span class="ph" style="--pc:#ec7211">Chặng 2 · Lambda và API</span><span>Bài 08</span><span>50 phút đọc + làm bài</span></div>
+    <h1>Powertools for AWS Lambda (Python)</h1>
+    <p class="lead">Logger có cấu trúc, Tracer, Metrics, Event Handler, Parameters / Secrets, Idempotency, Batch, Validation. Bộ công cụ mà gần như mọi dự án Lambda Python dùng.</p>
+    <div class="goals"><b>Học xong bài này bạn sẽ:</b><ul><li>Dùng APIGatewayRestResolver thay router tự viết</li><li>Log có correlation id, đo metrics</li><li>Đọc secret có cache, chống xử lý trùng</li></ul></div>
+  </header>
+  <div class="prose"><h2 id="powertools-la-gi-vi-sao-du-an-nao-cung-dung"><a href="#powertools-la-gi-vi-sao-du-an-nao-cung-dung" class="anchor" aria-hidden="true">#</a>Powertools là gì, vì sao dự án nào cũng dùng</h2>
+<p><b>Powertools for AWS Lambda (Python)</b> là thư viện mã nguồn mở do AWS duy trì, gom các việc lặp đi lặp lại trong mọi hàm Lambda: log có cấu trúc, đo đạc, tracing, router cho API, đọc secret có cache, chống xử lý trùng, xử lý lô SQS. Hầu như dự án Lambda Python nghiêm túc nào cũng dùng nó.</p>
+<table>
+<tr><th>Tiện ích</th><th>Thay cho</th></tr>
+<tr><td><b>Logger</b></td><td><code>logging</code> thường: thêm JSON, request id, cold start, correlation id</td></tr>
+<tr><td><b>Event Handler</b> (<code>APIGatewayRestResolver</code>...)</td><td>Router tự viết ở bài trước, cộng validation và CORS</td></tr>
+<tr><td><b>Tracer</b></td><td>Tự gọi X-Ray SDK để vẽ thời gian từng bước</td></tr>
+<tr><td><b>Metrics</b></td><td>Gọi <code>put_metric_data</code> (chậm, tốn tiền), dùng định dạng EMF ghi qua log</td></tr>
+<tr><td><b>Parameters</b></td><td>Tự gọi Secrets Manager / Parameter Store và tự cache</td></tr>
+<tr><td><b>Idempotency</b></td><td>Tự viết bảng chống trùng request</td></tr>
+<tr><td><b>Batch</b></td><td>Tự xử lý lỗi từng phần khi đọc SQS</td></tr>
+<tr><td><b>Event source data classes</b>, <b>Parser</b></td><td>Đọc dict event bằng tay</td></tr>
+</table>
+
+<h2 id="cai-dat"><a href="#cai-dat" class="anchor" aria-hidden="true">#</a>Cài đặt</h2>
+<p>Hai cách, chọn một:</p>
+<ul>
+<li><b>Layer do AWS phát hành</b>: không cần đóng gói, gắn ARN layer vào hàm. ARN có dạng <code>arn:aws:lambda:ap-southeast-1:017000801446:layer:AWSLambdaPowertoolsPythonV3-python313-arm64:&lt;phiên bản&gt;</code>. Lấy số phiên bản mới nhất trong trang tài liệu Powertools, mục "Lambda Layer".</li>
+<li><b>Cài bằng pip</b> và đóng gói cùng code: <code>aws-lambda-powertools[tracer]</code> trong <code>requirements.txt</code>. Dễ cố định phiên bản, dễ chạy test ở máy.</li>
+</ul>
+<div class="code"><div class="code-h"><span>PowerShell (Windows)</span><button class="copy" type="button">Sao chép</button></div><pre><code><span class="k">pip</span> install <span class="s">&quot;aws-lambda-powertools[tracer]&quot;</span> pydantic</code></pre></div>
+<p>Ở máy bạn vẫn nên <code>pip install</code> để VS Code gợi ý code và chạy test, kể cả khi trên Lambda dùng layer.</p>
+<p>Cấu hình qua biến môi trường của hàm:</p>
+<div class="code"><div class="code-h"><span>template.yaml (đoạn)</span><button class="copy" type="button">Sao chép</button></div><pre><code>Environment:
+  Variables:
+    POWERTOOLS_SERVICE_NAME: tasks-api          <span class="c"># tên dịch vụ, xuất hiện trong log và metrics</span>
+    POWERTOOLS_METRICS_NAMESPACE: QuanLyCongViec
+    POWERTOOLS_LOG_LEVEL: INFO
+    POWERTOOLS_LOGGER_LOG_EVENT: <span class="s">&quot;false&quot;</span>         <span class="c"># true để log toàn bộ event (chỉ bật ở dev, có thể chứa dữ liệu nhạy cảm)</span></code></pre></div>
+
+<h2 id="logger-log-json-co-ngu-canh"><a href="#logger-log-json-co-ngu-canh" class="anchor" aria-hidden="true">#</a>Logger: log JSON có ngữ cảnh</h2>
+<div class="code"><div class="code-h"><span>app.py</span><button class="copy" type="button">Sao chép</button></div><pre><code><span class="k">from</span> aws_lambda_powertools <span class="k">import</span> Logger
+<span class="k">from</span> aws_lambda_powertools.logging <span class="k">import</span> correlation_paths
+
+logger = <span class="f">Logger</span>()   <span class="c"># đọc POWERTOOLS_SERVICE_NAME</span>
+
+
+@logger.<span class="f">inject_lambda_context</span>(correlation_id_path=correlation_paths.API_GATEWAY_REST, clear_state=<span class="k">True</span>)
+<span class="k">def</span> <span class="f">handler</span>(event, context):
+    logger.<span class="f">append_keys</span>(user_id=<span class="s">&quot;8c2f6a1e&quot;</span>)          <span class="c"># thêm khoá vào mọi dòng log sau đó</span>
+    logger.<span class="f">info</span>(<span class="s">&quot;Tạo công việc&quot;</span>, extra={<span class="s">&quot;title_length&quot;</span>: <span class="n">12</span>})
+    <span class="k">try</span>:
+        <span class="n">1</span> / <span class="n">0</span>
+    <span class="k">except</span> ZeroDivisionError:
+        logger.<span class="f">exception</span>(<span class="s">&quot;Tính điểm thất bại&quot;</span>)
+    <span class="k">return</span> {<span class="s">&quot;statusCode&quot;</span>: <span class="n">200</span>, <span class="s">&quot;body&quot;</span>: <span class="s">&quot;ok&quot;</span>}</code></pre></div>
+<div class="term sim" role="img" aria-label="Terminal — kết quả minh hoạ"><div class="term-h"><i></i><i></i><i></i><span>Terminal — kết quả minh hoạ</span><b class="term-sim">Mô phỏng</b></div><pre>{&quot;level&quot;:&quot;INFO&quot;,&quot;location&quot;:&quot;handler:10&quot;,&quot;message&quot;:&quot;Tạo công việc&quot;,&quot;timestamp&quot;:&quot;2025-03-01 02:50:11,512+0000&quot;,&quot;service&quot;:&quot;tasks-api&quot;,&quot;cold_start&quot;:true,&quot;function_name&quot;:&quot;tasks-api-dev&quot;,&quot;function_memory_size&quot;:&quot;512&quot;,&quot;function_arn&quot;:&quot;arn:aws:lambda:ap-southeast-1:111111111111:function:tasks-api-dev&quot;,&quot;function_request_id&quot;:&quot;6c1b5a9e-...&quot;,&quot;correlation_id&quot;:&quot;c6af9ac6-7b61-11e6-9a41-93e8deadbeef&quot;,&quot;user_id&quot;:&quot;8c2f6a1e&quot;,&quot;title_length&quot;:12}
+{&quot;level&quot;:&quot;ERROR&quot;,&quot;location&quot;:&quot;handler:14&quot;,&quot;message&quot;:&quot;Tính điểm thất bại&quot;,&quot;exception&quot;:&quot;Traceback (most recent call last):\n ... ZeroDivisionError: division by zero&quot;,&quot;exception_name&quot;:&quot;ZeroDivisionError&quot;, ... }</pre></div>
+<p>Nhờ mỗi dòng là JSON, CloudWatch Logs Insights lọc được kiểu <code>filter user_id = "8c2f6a1e" and level = "ERROR"</code> trong vài giây (bài 21). <code>correlation_id</code> lấy từ request id của API Gateway, giúp nối log của cả chuỗi xử lý.</p>
+<aside class="warn"><p><code>clear_state=True</code> xoá các khoá đã <code>append_keys</code> sau mỗi request. Thiếu nó, <code>user_id</code> của request trước có thể dính sang log của request sau trên cùng môi trường (nhớ lại bài 4 về biến toàn cục).</p></aside>
+
+<h2 id="event-handler-api-gon-gang"><a href="#event-handler-api-gon-gang" class="anchor" aria-hidden="true">#</a>Event Handler: API gọn gàng</h2>
+<div class="code"><div class="code-h"><span>src/app.py</span><button class="copy" type="button">Sao chép</button></div><pre><code><span class="k">from</span> typing <span class="k">import</span> Annotated
+
+<span class="k">from</span> aws_lambda_powertools <span class="k">import</span> Logger, Metrics, Tracer
+<span class="k">from</span> aws_lambda_powertools.event_handler <span class="k">import</span> APIGatewayRestResolver, CORSConfig, Response, content_types
+<span class="k">from</span> aws_lambda_powertools.event_handler.exceptions <span class="k">import</span> NotFoundError, ServiceError
+<span class="k">from</span> aws_lambda_powertools.event_handler.openapi.params <span class="k">import</span> Path, Query
+<span class="k">from</span> aws_lambda_powertools.logging <span class="k">import</span> correlation_paths
+<span class="k">from</span> aws_lambda_powertools.metrics <span class="k">import</span> MetricUnit
+<span class="k">from</span> pydantic <span class="k">import</span> BaseModel, Field
+
+logger = <span class="f">Logger</span>()
+tracer = <span class="f">Tracer</span>()
+metrics = <span class="f">Metrics</span>()
+
+cors = <span class="f">CORSConfig</span>(allow_origin=<span class="s">&quot;http://localhost:4200&quot;</span>, extra_origins=[<span class="s">&quot;https://main.d1abcd.amplifyapp.com&quot;</span>], max_age=<span class="n">300</span>)
+app = <span class="f">APIGatewayRestResolver</span>(cors=cors, enable_validation=<span class="k">True</span>)
+
+DB: <span class="t">dict</span>[<span class="t">int</span>, <span class="t">dict</span>] = {}
+
+
+<span class="k">class</span> <span class="f">TaskIn</span>(BaseModel):
+    title: <span class="t">str</span> = <span class="f">Field</span>(min_length=<span class="n">1</span>, max_length=<span class="n">200</span>)
+    description: <span class="t">str</span> | <span class="k">None</span> = <span class="k">None</span>
+
+
+<span class="k">class</span> <span class="f">TaskOut</span>(BaseModel):
+    id: <span class="t">int</span>
+    title: <span class="t">str</span>
+    description: <span class="t">str</span> | <span class="k">None</span>
+    owner_id: <span class="t">str</span>
+    done: <span class="t">bool</span> = <span class="k">False</span>
+
+
+<span class="k">def</span> <span class="f">current_sub</span>() -&gt; <span class="t">str</span>:
+    claims = app.current_event.request_context.authorizer.claims <span class="k">or</span> {}
+    sub = claims.<span class="f">get</span>(<span class="s">&quot;sub&quot;</span>)
+    <span class="k">if</span> <span class="k">not</span> sub:
+        <span class="k">raise</span> <span class="f">ServiceError</span>(<span class="n">401</span>, <span class="s">&quot;Chưa đăng nhập&quot;</span>)
+    <span class="k">return</span> sub
+
+
+@app.<span class="f">get</span>(<span class="s">&quot;/tasks&quot;</span>)
+@tracer.capture_method
+<span class="k">def</span> <span class="f">list_tasks</span>(
+    limit: Annotated[<span class="t">int</span>, <span class="f">Query</span>(ge=<span class="n">1</span>, le=<span class="n">100</span>)] = <span class="n">20</span>,
+    offset: Annotated[<span class="t">int</span>, <span class="f">Query</span>(ge=<span class="n">0</span>)] = <span class="n">0</span>,
+) -&gt; <span class="t">dict</span>:
+    sub = <span class="f">current_sub</span>()
+    mine = [t <span class="k">for</span> t <span class="k">in</span> DB.<span class="f">values</span>() <span class="k">if</span> t[<span class="s">&quot;owner_id&quot;</span>] == sub]
+    <span class="k">return</span> {<span class="s">&quot;items&quot;</span>: mine[offset:offset + limit]}
+
+
+@app.<span class="f">post</span>(<span class="s">&quot;/tasks&quot;</span>)
+<span class="k">def</span> <span class="f">create_task</span>(task: TaskIn) -&gt; <span class="t">tuple</span>[TaskOut, <span class="t">int</span>]:     <span class="c"># body JSON được kiểm tra bằng TaskIn</span>
+    new = <span class="f">TaskOut</span>(id=<span class="b">len</span>(DB) + <span class="n">1</span>, owner_id=<span class="f">current_sub</span>(), **task.<span class="f">model_dump</span>())
+    DB[new.id] = new.<span class="f">model_dump</span>()
+    metrics.<span class="f">add_metric</span>(name=<span class="s">&quot;TaskCreated&quot;</span>, unit=MetricUnit.Count, value=<span class="n">1</span>)
+    <span class="k">return</span> new, <span class="n">201</span>
+
+
+@app.<span class="f">get</span>(<span class="s">&quot;/tasks/&lt;task_id&gt;&quot;</span>)
+<span class="k">def</span> <span class="f">get_task</span>(task_id: Annotated[<span class="t">int</span>, <span class="f">Path</span>(gt=<span class="n">0</span>)]) -&gt; TaskOut:   <span class="c"># &quot;abc&quot; -&gt; 422 tự động</span>
+    task = DB.<span class="f">get</span>(task_id)
+    <span class="k">if</span> <span class="k">not</span> task <span class="k">or</span> task[<span class="s">&quot;owner_id&quot;</span>] != <span class="f">current_sub</span>():
+        <span class="k">raise</span> <span class="f">NotFoundError</span>(<span class="s">f&quot;Không có công việc {task_id}&quot;</span>)
+    <span class="k">return</span> <span class="f">TaskOut</span>(**task)
+
+
+<span class="k">class</span> <span class="f">DomainError</span>(Exception):
+    <span class="k">def</span> <span class="f">__init__</span>(<span class="b">self</span>, status: <span class="t">int</span>, code: <span class="t">str</span>, message: <span class="t">str</span>):
+        <span class="b">self</span>.status, <span class="b">self</span>.code, <span class="b">self</span>.message = status, code, message
+
+
+@app.<span class="f">exception_handler</span>(DomainError)
+<span class="k">def</span> <span class="f">handle_domain_error</span>(ex: DomainError):
+    <span class="k">return</span> <span class="f">Response</span>(
+        status_code=ex.status,
+        content_type=content_types.APPLICATION_JSON,
+        body={<span class="s">&quot;error&quot;</span>: {<span class="s">&quot;code&quot;</span>: ex.code, <span class="s">&quot;message&quot;</span>: ex.message}},
+    )
+
+
+@logger.<span class="f">inject_lambda_context</span>(correlation_id_path=correlation_paths.API_GATEWAY_REST, clear_state=<span class="k">True</span>)
+@tracer.capture_lambda_handler
+@metrics.<span class="f">log_metrics</span>(capture_cold_start_metric=<span class="k">True</span>)
+<span class="k">def</span> <span class="f">handler</span>(event, context):
+    <span class="k">return</span> app.<span class="f">resolve</span>(event, context)</code></pre></div>
+<ul>
+<li>Path param viết <code>&lt;task_id&gt;</code> trong route và nhận làm tham số hàm. Kiểu <code>int</code> được tự chuyển và kiểm tra khi bật <code>enable_validation</code>.</li>
+<li>Tham số có kiểu là model pydantic (như <code>task: TaskIn</code>) được lấy từ body JSON. Sai dữ liệu tự trả <b>422</b> kèm chi tiết.</li>
+<li>Trả dict hoặc model thì thành JSON 200. Trả tuple <code>(body, status)</code> để đổi mã.</li>
+<li>Exception có sẵn: <code>BadRequestError</code> (400), <code>UnauthorizedError</code> (401), <code>NotFoundError</code> (404), <code>InternalServerError</code> (500), hoặc <code>ServiceError(mã, thông_báo)</code> cho mã bất kỳ.</li>
+<li><code>cors</code> tự thêm header CORS vào mọi response, kể cả response lỗi, và tự trả lời preflight OPTIONS nếu nó tới Lambda.</li>
+</ul>
+<table>
+<tr><th>API Gateway của bạn</th><th>Resolver dùng</th><th>correlation path</th></tr>
+<tr><td>REST API (v1)</td><td><code>APIGatewayRestResolver</code></td><td><code>API_GATEWAY_REST</code></td></tr>
+<tr><td>HTTP API (v2)</td><td><code>APIGatewayHttpResolver</code></td><td><code>API_GATEWAY_HTTP</code></td></tr>
+<tr><td>Function URL</td><td><code>LambdaFunctionUrlResolver</code></td><td><code>LAMBDA_FUNCTION_URL</code></td></tr>
+<tr><td>ALB</td><td><code>ALBResolver</code></td><td><code>APPLICATION_LOAD_BALANCER</code></td></tr>
+</table>
+<aside class="warn"><p>Chọn sai resolver (ví dụ dùng <code>APIGatewayRestResolver</code> cho HTTP API) thì router không tìm thấy route nào và trả 404 cho mọi request. Đây là lỗi hay gặp khi copy code giữa các dự án.</p></aside>
+
+<h3>Chia route ra nhiều file</h3>
+<div class="code"><div class="code-h"><span>src/routes/projects.py</span><button class="copy" type="button">Sao chép</button></div><pre><code><span class="k">from</span> aws_lambda_powertools.event_handler.api_gateway <span class="k">import</span> Router
+
+router = <span class="f">Router</span>()
+
+
+@router.<span class="f">get</span>(<span class="s">&quot;/&quot;</span>)
+<span class="k">def</span> <span class="f">list_projects</span>():
+    <span class="k">return</span> {<span class="s">&quot;items&quot;</span>: []}
+
+
+@router.<span class="f">get</span>(<span class="s">&quot;/&lt;project_id&gt;&quot;</span>)
+<span class="k">def</span> <span class="f">get_project</span>(project_id: <span class="t">int</span>):
+    <span class="k">return</span> {<span class="s">&quot;id&quot;</span>: project_id}</code></pre></div>
+<div class="code"><div class="code-h"><span>src/app.py (đoạn)</span><button class="copy" type="button">Sao chép</button></div><pre><code><span class="k">from</span> routes <span class="k">import</span> projects, tasks
+
+app.<span class="f">include_router</span>(tasks.router, prefix=<span class="s">&quot;/tasks&quot;</span>)
+app.<span class="f">include_router</span>(projects.router, prefix=<span class="s">&quot;/projects&quot;</span>)</code></pre></div>
+
+<h3>Sinh tài liệu OpenAPI miễn phí</h3>
+<p>Khi bật <code>enable_validation</code>, Powertools biết hết route, tham số, model. Bạn có thể bật Swagger UI cho môi trường dev:</p>
+<div class="code"><div class="code-h"><span>Python</span><button class="copy" type="button">Sao chép</button></div><pre><code><span class="k">import</span> os
+<span class="k">if</span> os.environ.<span class="f">get</span>(<span class="s">&quot;STAGE&quot;</span>) == <span class="s">&quot;dev&quot;</span>:
+    app.<span class="f">enable_swagger</span>(path=<span class="s">&quot;/swagger&quot;</span>, title=<span class="s">&quot;Tasks API&quot;</span>)</code></pre></div>
+<p>Thêm route <code>/swagger</code> trên API Gateway trỏ vào hàm, mở trình duyệt là có trang tài liệu, đội Angular xem được các API và định dạng.</p>
+
+<h2 id="tracer-thay-request-cham-o-buoc-nao"><a href="#tracer-thay-request-cham-o-buoc-nao" class="anchor" aria-hidden="true">#</a>Tracer: thấy request chậm ở bước nào</h2>
+<p>Bật <b>Active tracing</b> cho hàm (Console: Configuration, Monitoring and operations tools, hoặc <code>Tracing: Active</code> trong SAM). Tracer tự ghi thời gian của handler, của từng hàm có <code>@tracer.capture_method</code>, và của mọi lời gọi boto3 / requests.</p>
+<div class="code"><div class="code-h"><span>Python</span><button class="copy" type="button">Sao chép</button></div><pre><code>@tracer.capture_method
+<span class="k">def</span> <span class="f">load_report</span>(project_id: <span class="t">int</span>):
+    tracer.<span class="f">put_annotation</span>(key=<span class="s">&quot;project_id&quot;</span>, value=project_id)   <span class="c"># lọc trace theo project_id được</span>
+    ...</code></pre></div>
+<p>Trên X-Ray (CloudWatch, mục Traces) bạn thấy biểu đồ dạng thác nước: handler 820 ms, trong đó Secrets Manager 45 ms, truy vấn SQL 700 ms. Biết ngay phải tối ưu chỗ nào.</p>
+
+<h2 id="metrics-do-nghiep-vu"><a href="#metrics-do-nghiep-vu" class="anchor" aria-hidden="true">#</a>Metrics: đo nghiệp vụ</h2>
+<p>Metrics ghi số đo dạng <b>EMF</b> (Embedded Metric Format) vào log, CloudWatch tự tách thành metric. Không cần gọi API, không làm chậm hàm.</p>
+<div class="code"><div class="code-h"><span>Python</span><button class="copy" type="button">Sao chép</button></div><pre><code>metrics.<span class="f">add_dimension</span>(name=<span class="s">&quot;environment&quot;</span>, value=<span class="s">&quot;dev&quot;</span>)
+metrics.<span class="f">add_metric</span>(name=<span class="s">&quot;TaskCreated&quot;</span>, unit=MetricUnit.Count, value=<span class="n">1</span>)
+metrics.<span class="f">add_metric</span>(name=<span class="s">&quot;ReportRows&quot;</span>, unit=MetricUnit.Count, value=<span class="b">len</span>(rows))</code></pre></div>
+<p>Vào CloudWatch, Metrics, namespace <code>QuanLyCongViec</code> để vẽ biểu đồ "số công việc tạo mỗi giờ", đặt alarm khi giảm bất thường.</p>
+<aside class="warn"><p>Mỗi tổ hợp dimension là một metric riêng, mỗi metric tính tiền hằng tháng. Không dùng giá trị có vô số khả năng (user id, task id) làm dimension.</p></aside>
+
+<h2 id="parameters-doc-secret-va-cau-hinh-co-cache"><a href="#parameters-doc-secret-va-cau-hinh-co-cache" class="anchor" aria-hidden="true">#</a>Parameters: đọc secret và cấu hình có cache</h2>
+<div class="code"><div class="code-h"><span>Python</span><button class="copy" type="button">Sao chép</button></div><pre><code><span class="k">from</span> aws_lambda_powertools.utilities <span class="k">import</span> parameters
+
+<span class="c"># Secret dạng JSON {&quot;username&quot;: &quot;...&quot;, &quot;password&quot;: &quot;...&quot;, &quot;host&quot;: &quot;...&quot;, &quot;port&quot;: 5432, &quot;dbname&quot;: &quot;...&quot;}</span>
+db = parameters.<span class="f">get_secret</span>(<span class="s">&quot;prod/app/db&quot;</span>, transform=<span class="s">&quot;json&quot;</span>, max_age=<span class="n">300</span>)   <span class="c"># cache 5 phút trong môi trường</span>
+
+<span class="c"># Parameter Store (SSM)</span>
+feature_flags = parameters.<span class="f">get_parameter</span>(<span class="s">&quot;/app/dev/feature-flags&quot;</span>, transform=<span class="s">&quot;json&quot;</span>, max_age=<span class="n">60</span>)
+api_key = parameters.<span class="f">get_parameter</span>(<span class="s">&quot;/app/dev/payment-key&quot;</span>, decrypt=<span class="k">True</span>)   <span class="c"># SecureString</span></code></pre></div>
+<p>Gọi bao nhiêu lần cũng chỉ hỏi AWS tối đa một lần mỗi <code>max_age</code> giây. Execution role cần quyền <code>secretsmanager:GetSecretValue</code> / <code>ssm:GetParameter</code> (và <code>kms:Decrypt</code> nếu dùng khoá KMS riêng).</p>
+
+<h2 id="idempotency-bam-hai-lan-chi-tao-mot-don"><a href="#idempotency-bam-hai-lan-chi-tao-mot-don" class="anchor" aria-hidden="true">#</a>Idempotency: bấm hai lần, chỉ tạo một đơn</h2>
+<p>Người dùng bấm "Thanh toán" hai lần, mạng chập chờn làm Angular gửi lại request, SQS giao một tin hai lần. Hàm <b>idempotent</b> cho cùng kết quả dù bị gọi nhiều lần. Powertools lưu kết quả lần đầu vào bảng DynamoDB, lần gọi trùng trả lại kết quả đã lưu.</p>
+<div class="code"><div class="code-h"><span>Python</span><button class="copy" type="button">Sao chép</button></div><pre><code><span class="k">from</span> aws_lambda_powertools.utilities.idempotency <span class="k">import</span> (
+    DynamoDBPersistenceLayer, IdempotencyConfig, idempotent_function,
+)
+
+persistence = <span class="f">DynamoDBPersistenceLayer</span>(table_name=<span class="s">&quot;IdempotencyTable&quot;</span>)
+config = <span class="f">IdempotencyConfig</span>(expires_after_seconds=<span class="n">3600</span>)
+
+
+@app.<span class="f">post</span>(<span class="s">&quot;/payments&quot;</span>)
+<span class="k">def</span> <span class="f">create_payment</span>():
+    key = app.current_event.headers.<span class="f">get</span>(<span class="s">&quot;idempotency-key&quot;</span>)   <span class="c"># Angular sinh uuid cho mỗi lần thanh toán</span>
+    <span class="k">if</span> <span class="k">not</span> key:
+        <span class="k">raise</span> <span class="f">ServiceError</span>(<span class="n">400</span>, <span class="s">&quot;Thiếu Idempotency-Key&quot;</span>)
+    <span class="k">return</span> <span class="f">charge</span>(payment={<span class="s">&quot;key&quot;</span>: key, <span class="s">&quot;body&quot;</span>: app.current_event.json_body})
+
+
+@<span class="f">idempotent_function</span>(data_keyword_argument=<span class="s">&quot;payment&quot;</span>, config=config, persistence_store=persistence)
+<span class="k">def</span> <span class="f">charge</span>(payment: <span class="t">dict</span>) -&gt; <span class="t">dict</span>:
+    ...  <span class="c"># gọi cổng thanh toán, ghi DB</span>
+    <span class="k">return</span> {<span class="s">&quot;status&quot;</span>: <span class="s">&quot;paid&quot;</span>}</code></pre></div>
+<p>Cần tạo bảng DynamoDB có khoá chính <code>id</code> (kiểu String), bật TTL trên thuộc tính <code>expiration</code>. Trong code handler cũng cần gọi <code>config.register_lambda_context(context)</code> để Powertools biết thời gian còn lại.</p>
+
+<h2 id="event-source-data-classes-doc-event-co-goi-y-kieu"><a href="#event-source-data-classes-doc-event-co-goi-y-kieu" class="anchor" aria-hidden="true">#</a>Event source data classes: đọc event có gợi ý kiểu</h2>
+<div class="code"><div class="code-h"><span>Python</span><button class="copy" type="button">Sao chép</button></div><pre><code><span class="k">from</span> aws_lambda_powertools.utilities.data_classes <span class="k">import</span> S3Event, SQSEvent, event_source
+
+
+@<span class="f">event_source</span>(data_class=S3Event)
+<span class="k">def</span> <span class="f">handler</span>(event: S3Event, context):
+    <span class="k">for</span> record <span class="k">in</span> event.records:
+        <span class="b">print</span>(record.s3.bucket.name, record.s3.get_object.key)   <span class="c"># VS Code gợi ý từng thuộc tính</span></code></pre></div>
+
+<div class="quiz"><p class="qq"><b>Câu hỏi nhanh.</b> Dự án dùng HTTP API (v2) nhưng code dùng APIGatewayRestResolver. Chuyện gì xảy ra?</p><div class="qo"><button type="button" class="opt">Vẫn chạy bình thường</button><button type="button" class="opt" data-ok>Router không khớp được route, mọi request nhận 404 hoặc lỗi phân tích event</button><button type="button" class="opt">Chỉ mất header CORS</button><button type="button" class="opt">Powertools tự nhận diện và chuyển đổi</button></div><p class="why" hidden>Mỗi resolver đọc một định dạng event riêng. HTTP API phải dùng APIGatewayHttpResolver.</p></div>
+<div class="quiz"><p class="qq"><b>Câu hỏi nhanh.</b> Vì sao Metrics của Powertools không làm chậm hàm như gọi CloudWatch put_metric_data?</p><div class="qo"><button type="button" class="opt" data-ok>Nó ghi số đo vào log theo định dạng EMF, CloudWatch tự tách thành metric</button><button type="button" class="opt">Nó gửi metric bất đồng bộ bằng thread riêng</button><button type="button" class="opt">Nó chỉ ghi metric khi hàm lỗi</button><button type="button" class="opt">Nó lưu metric vào DynamoDB</button></div><p class="why" hidden>EMF là một dòng log JSON đặc biệt. Không có lời gọi mạng nào trong lúc hàm chạy.</p></div>
+
+<details class="ex"><summary>Chuyển API ở bài trước sang Powertools</summary>
+<p>Viết lại API công việc ở bài 7 bằng <code>APIGatewayRestResolver</code>: giữ nguyên service và repository, chỉ thay router và handler. Yêu cầu:</p>
+<ul>
+<li>Bật <code>enable_validation</code>, dùng <code>TaskCreate</code> / <code>TaskUpdate</code> làm tham số body.</li>
+<li>Exception handler cho <code>AppError</code> trả đúng cấu trúc lỗi cũ <code>{"error": {"code", "message", "requestId"}}</code>.</li>
+<li>Log JSON có <code>user_id</code> ở mọi dòng, metric <code>TaskCreated</code>.</li>
+</ul>
+<details class="sol"><summary>Phần khác biệt chính</summary>
+<div class="code"><div class="code-h"><span>Python</span><button class="copy" type="button">Sao chép</button></div><pre><code>@app.<span class="f">exception_handler</span>(AppError)
+<span class="k">def</span> <span class="f">on_app_error</span>(ex: AppError):
+    rid = app.current_event.request_context.request_id
+    <span class="k">return</span> <span class="f">Response</span>(ex.status, content_types.APPLICATION_JSON,
+                    {<span class="s">&quot;error&quot;</span>: {<span class="s">&quot;code&quot;</span>: ex.code, <span class="s">&quot;message&quot;</span>: ex.message, <span class="s">&quot;requestId&quot;</span>: rid}})
+
+
+@app.<span class="f">patch</span>(<span class="s">&quot;/tasks/&lt;task_id&gt;&quot;</span>)
+<span class="k">def</span> <span class="f">update_task</span>(task_id: <span class="t">int</span>, data: TaskUpdate):
+    user = <span class="f">user_from_claims</span>(app.current_event.request_context.authorizer.claims)
+    logger.<span class="f">append_keys</span>(user_id=user.sub)
+    <span class="k">return</span> service.<span class="f">update</span>(user, task_id, data)</code></pre></div>
+<p>Hàm <code>user_from_claims</code> là <code>current_user</code> của bài trước, sửa để nhận thẳng dict claims thay vì <code>Request</code>.</p>
+</details>
+</details>
+</div>
+  <div class="done-box"><button class="done-btn" type="button" data-slug="powertools">Đánh dấu đã học xong bài này</button></div>
+  <nav class="pn"><a class="prev" href="to-chuc-code.html"><small>Bài trước</small>Tổ chức code một API Lambda thật</a><a class="next" href="vpc-rds.html"><small>Bài tiếp theo</small>Mạng cho RDS: VPC, security group, Lambda trong VPC</a></nav>
+</article></main>
+  <nav class="toc" aria-label="Trong bài này"><div class="toc-h">Trong bài này</div><a href="#powertools-la-gi-vi-sao-du-an-nao-cung-dung">Powertools là gì, vì sao dự án nào cũng dùng</a><a href="#cai-dat">Cài đặt</a><a href="#logger-log-json-co-ngu-canh">Logger: log JSON có ngữ cảnh</a><a href="#event-handler-api-gon-gang">Event Handler: API gọn gàng</a><a href="#tracer-thay-request-cham-o-buoc-nao">Tracer: thấy request chậm ở bước nào</a><a href="#metrics-do-nghiep-vu">Metrics: đo nghiệp vụ</a><a href="#parameters-doc-secret-va-cau-hinh-co-cache">Parameters: đọc secret và cấu hình có cache</a><a href="#idempotency-bam-hai-lan-chi-tao-mot-don">Idempotency: bấm hai lần, chỉ tạo một đơn</a><a href="#event-source-data-classes-doc-event-co-goi-y-kieu">Event source data classes: đọc event có gợi ý kiểu</a></nav>
+</div>
+</body>
+</html>

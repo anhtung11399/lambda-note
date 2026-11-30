@@ -1,0 +1,299 @@
+<h2>API Gateway làm gì</h2>
+<p>Lambda không tự nghe cổng HTTP. <b>API Gateway</b> là dịch vụ nhận request HTTPS từ Internet, rồi gọi Lambda. Nó còn làm nhiều việc mà nếu tự viết server bạn sẽ phải tự làm:</p>
+<ul>
+<li>Định tuyến: <code>GET /tasks</code> tới hàm này, <code>POST /tasks</code> tới hàm kia (hoặc cùng một hàm).</li>
+<li>Xác thực: kiểm JWT của Cognito trước khi Lambda chạy.</li>
+<li>CORS cho preflight, giới hạn tốc độ (throttling), quota theo API key, tên miền riêng, gắn WAF.</li>
+<li>Stage: cùng một API có nhiều "bản" như <code>dev</code>, <code>prod</code> với URL khác nhau.</li>
+</ul>
+
+<h2>REST API hay HTTP API</h2>
+<p>API Gateway có hai loại API cho Lambda. Tên rất dễ nhầm vì cả hai đều làm REST được.</p>
+<table>
+<tr><th></th><th>REST API (v1)</th><th>HTTP API (v2)</th></tr>
+<tr><td>Giá</td><td>Khoảng 3,50 USD / triệu request</td><td>Khoảng 1,00 USD / triệu request</td></tr>
+<tr><td>Kiểm token Cognito</td><td>Cognito User Pool authorizer, Lambda authorizer, IAM</td><td>JWT authorizer (dùng được với Cognito), Lambda authorizer, IAM</td></tr>
+<tr><td>Tính năng thêm</td><td>API key + usage plan, WAF, kiểm tra request, cache, mapping template, private API</td><td>Ít hơn, đơn giản hơn</td></tr>
+<tr><td>Định dạng event gửi Lambda</td><td>Payload 1.0</td><td>Payload 2.0 (mặc định), có thể chọn 1.0</td></tr>
+<tr><td>Amplify Gen 1 tạo</td><td>Loại này (<code>amplify add api</code>, chọn REST)</td><td></td></tr>
+</table>
+<p>Dự án dùng Amplify thường là <b>REST API</b>. Bài này dạy cả hai, ví dụ chính theo REST API.</p>
+
+<h2>Proxy integration và cấu trúc event</h2>
+<p>Với <b>Lambda proxy integration</b> (cách hầu như mọi dự án dùng), API Gateway chuyển nguyên vẹn request thành một dict và đưa cho handler. Đây là event thật (rút gọn) khi Angular gọi <code>GET /tasks/42?include=comments</code> qua REST API có Cognito authorizer:</p>
+<pre lang="json" file="event REST API (payload 1.0)">
+{
+  "resource": "/tasks/{id}",
+  "path": "/tasks/42",
+  "httpMethod": "GET",
+  "headers": {
+    "Accept": "application/json",
+    "Authorization": "eyJraWQiOi...",
+    "Host": "abc123.execute-api.ap-southeast-1.amazonaws.com",
+    "origin": "http://localhost:4200"
+  },
+  "multiValueHeaders": { "Accept": ["application/json"] },
+  "queryStringParameters": { "include": "comments" },
+  "multiValueQueryStringParameters": { "include": ["comments"] },
+  "pathParameters": { "id": "42" },
+  "stageVariables": null,
+  "requestContext": {
+    "resourcePath": "/tasks/{id}",
+    "httpMethod": "GET",
+    "stage": "dev",
+    "requestId": "c6af9ac6-7b61-11e6-9a41-93e8deadbeef",
+    "identity": { "sourceIp": "113.161.1.2", "userAgent": "Mozilla/5.0 ..." },
+    "authorizer": {
+      "claims": {
+        "sub": "8c2f6a1e-1234-4b5c-9d8e-0a1b2c3d4e5f",
+        "email": "an@example.com",
+        "cognito:groups": "admin",
+        "cognito:username": "8c2f6a1e-1234-4b5c-9d8e-0a1b2c3d4e5f"
+      }
+    }
+  },
+  "body": null,
+  "isBase64Encoded": false
+}
+</pre>
+<table>
+<tr><th>Cần gì</th><th>Đọc ở đâu</th><th>Lưu ý</th></tr>
+<tr><td>Method</td><td><code>event["httpMethod"]</code></td><td></td></tr>
+<tr><td>Route (mẫu)</td><td><code>event["resource"]</code></td><td>Dạng <code>/tasks/{id}</code>, dùng để định tuyến</td></tr>
+<tr><td>Path thật</td><td><code>event["path"]</code></td><td>Dạng <code>/tasks/42</code></td></tr>
+<tr><td>Path param</td><td><code>(event.get("pathParameters") or {}).get("id")</code></td><td>Luôn là chuỗi, phải tự đổi sang int</td></tr>
+<tr><td>Query</td><td><code>event.get("queryStringParameters") or {}</code></td><td><code>None</code> khi không có query</td></tr>
+<tr><td>Body</td><td><code>event.get("body")</code></td><td>Là <b>chuỗi</b> JSON (hoặc <code>None</code>), phải <code>json.loads</code>. Có thể là base64 nếu <code>isBase64Encoded</code></td></tr>
+<tr><td>Header</td><td><code>event.get("headers") or {}</code></td><td>Giữ nguyên hoa thường như client gửi. So sánh không phân biệt hoa thường</td></tr>
+<tr><td>User</td><td><code>event["requestContext"]["authorizer"]["claims"]</code></td><td>Chỉ có khi route dùng Cognito authorizer (bài {{n:phan-quyen-api}})</td></tr>
+</table>
+
+<h3>Event của HTTP API (payload 2.0)</h3>
+<pre lang="json" file="event HTTP API (payload 2.0)">
+{
+  "version": "2.0",
+  "routeKey": "GET /tasks/{id}",
+  "rawPath": "/tasks/42",
+  "rawQueryString": "include=comments",
+  "headers": { "authorization": "eyJraWQiOi...", "origin": "http://localhost:4200" },
+  "queryStringParameters": { "include": "comments" },
+  "pathParameters": { "id": "42" },
+  "requestContext": {
+    "http": { "method": "GET", "path": "/tasks/42", "sourceIp": "113.161.1.2" },
+    "authorizer": { "jwt": { "claims": { "sub": "8c2f6a1e-...", "cognito:groups": "[admin]" }, "scopes": null } },
+    "requestId": "JKJaXmPLvHcESHA=",
+    "stage": "$default"
+  },
+  "body": null,
+  "isBase64Encoded": false
+}
+</pre>
+<p>Khác biệt chính: method nằm ở <code>requestContext.http.method</code>, header luôn viết thường, claims ở <code>requestContext.authorizer.jwt.claims</code>, không có <code>multiValue...</code>, có <code>cookies</code>. Bài {{n:to-chuc-code}} viết hàm đọc request dùng được cho cả hai.</p>
+
+<h2>Trả response đúng định dạng</h2>
+<p>Với proxy integration, handler phải trả về đúng cấu trúc sau, nếu không API Gateway trả <code>502 Malformed Lambda proxy response</code>:</p>
+<pre lang="py">
+return {
+    "statusCode": 200,                                  # int, bắt buộc
+    "headers": {"Content-Type": "application/json"},    # dict chuỗi -> chuỗi
+    "body": json.dumps({"id": 42, "title": "..."}),     # PHẢI là chuỗi, không phải dict
+    "isBase64Encoded": False,                           # True nếu body là dữ liệu nhị phân đã base64
+}
+</pre>
+<pre lang="py" mark="bad">
+return {"statusCode": 200, "body": {"id": 42}}     # body là dict -> 502 Malformed Lambda proxy response
+return {"id": 42}                                  # thiếu statusCode -> 502
+</pre>
+<aside class="tip"><p>HTTP API với payload 2.0 dễ tính hơn: nếu bạn trả một dict không có <code>statusCode</code>, nó tự coi là 200 và tự <code>json.dumps</code>. Nhưng hãy luôn trả đủ cấu trúc cho rõ ràng và dễ chuyển đổi.</p></aside>
+
+<h2>Một handler đầy đủ</h2>
+<pre lang="py" file="app.py">
+import json
+import logging
+
+logger = logging.getLogger()
+logger.setLevel(logging.INFO)
+
+CORS = {
+    "Access-Control-Allow-Origin": "*",          # bài này để *, production nên ghi đúng domain
+    "Access-Control-Allow-Headers": "Content-Type,Authorization",
+    "Access-Control-Allow-Methods": "GET,POST,PUT,PATCH,DELETE,OPTIONS",
+}
+
+TASKS = {1: {"id": 1, "title": "Học API Gateway", "done": False}}   # tạm thời lưu trong bộ nhớ
+
+
+def respond(status: int, body) -> dict:
+    return {
+        "statusCode": status,
+        "headers": {"Content-Type": "application/json", **CORS},
+        "body": json.dumps(body, ensure_ascii=False),
+    }
+
+
+def handler(event, context):
+    method = event.get("httpMethod")
+    resource = event.get("resource")
+    path_params = event.get("pathParameters") or {}
+    query = event.get("queryStringParameters") or {}
+    logger.info("%s %s", method, event.get("path"))
+
+    try:
+        if method == "GET" and resource == "/tasks":
+            items = list(TASKS.values())
+            if query.get("done") in ("true", "false"):
+                want = query["done"] == "true"
+                items = [t for t in items if t["done"] == want]
+            return respond(200, {"items": items})
+
+        if method == "POST" and resource == "/tasks":
+            data = json.loads(event.get("body") or "{}")
+            title = str(data.get("title", "")).strip()
+            if not title:
+                return respond(400, {"message": "title là bắt buộc"})
+            new_id = max(TASKS, default=0) + 1
+            TASKS[new_id] = {"id": new_id, "title": title, "done": False}
+            return respond(201, TASKS[new_id])
+
+        if method == "GET" and resource == "/tasks/{id}":
+            task = TASKS.get(int(path_params["id"]))
+            return respond(200, task) if task else respond(404, {"message": "Không tìm thấy"})
+
+        return respond(404, {"message": f"Không có route {method} {resource}"})
+    except json.JSONDecodeError:
+        return respond(400, {"message": "Body không phải JSON hợp lệ"})
+    except ValueError:
+        return respond(400, {"message": "id phải là số"})
+    except Exception:
+        logger.exception("Lỗi không mong đợi")
+        return respond(500, {"message": "Lỗi hệ thống"})
+</pre>
+<aside class="warn"><p>Lưu dữ liệu trong biến toàn cục <code>TASKS</code> chỉ để học. Mỗi môi trường thực thi có một bản riêng, mất khi môi trường bị thu hồi. Chặng 3 thay bằng RDS.</p></aside>
+
+<h2>Tạo REST API trên Console</h2>
+<ol class="steps">
+<li>Tạo hàm Lambda <code>tasks-api</code> (Python 3.13) với code trên, nhớ bấm Deploy.</li>
+<li>Vào <b>API Gateway</b>, <b>Create API</b>, chọn <b>REST API</b>, Build. Tên <code>tasks-api</code>, Endpoint type: Regional.</li>
+<li><b>Create resource</b>: Resource name <code>tasks</code>, tích <b>CORS</b>. Tạo tiếp resource con <code>{id}</code> dưới <code>/tasks</code>, tích CORS.</li>
+<li>Chọn <code>/tasks</code>, <b>Create method</b>: GET, Integration type Lambda function, <b>bật Lambda proxy integration</b>, chọn hàm <code>tasks-api</code>. Làm tương tự cho POST trên <code>/tasks</code> và GET trên <code>/tasks/{id}</code>.</li>
+<li><b>Deploy API</b>, tạo stage mới tên <code>dev</code>. Bạn nhận được Invoke URL dạng <code>https://abc123.execute-api.ap-southeast-1.amazonaws.com/dev</code>.</li>
+</ol>
+<aside class="warn"><p>Mọi thay đổi trên REST API (thêm route, đổi authorizer) <b>chỉ có hiệu lực sau khi Deploy API</b> lại vào stage. Quên bước này là lỗi kinh điển: "tôi đã thêm route mà vẫn 403".</p></aside>
+
+<h3>Gọi thử từ PowerShell</h3>
+<pre lang="ps">
+$API = "https://abc123.execute-api.ap-southeast-1.amazonaws.com/dev"
+Invoke-RestMethod "$API/tasks"
+Invoke-RestMethod "$API/tasks" -Method Post -ContentType "application/json; charset=utf-8" `
+  -Body '{"title": "Viết test cho API"}'
+Invoke-RestMethod "$API/tasks/2"
+curl.exe -i "$API/tasks/999"        # curl.exe (không phải alias curl) để thấy cả status và header
+</pre>
+<pre lang="out" sim="1">
+PS C:\code> Invoke-RestMethod "$API/tasks" -Method Post -ContentType "application/json; charset=utf-8" -Body '{"title": "Viết test cho API"}'
+
+id title             done
+-- -----             ----
+ 2 Viết test cho API False
+
+PS C:\code> curl.exe -i "$API/tasks/999"
+HTTP/1.1 404 Not Found
+Content-Type: application/json
+Access-Control-Allow-Origin: *
+x-amzn-RequestId: 5b1f...
+
+{"message": "Không tìm thấy"}
+</pre>
+
+<h2>CORS: vì sao Angular gọi không được</h2>
+<p>Angular chạy ở <code>http://localhost:4200</code> (hoặc domain Amplify Hosting), API ở <code>execute-api.amazonaws.com</code>. Khác <b>origin</b> nên trình duyệt áp dụng CORS:</p>
+<fig type="seq" caption="Preflight CORS với request có header Authorization">
+actors: [fe] Trình duyệt, API Gateway, [go] Lambda
+Trình duyệt -> API Gateway: OPTIONS /tasks (preflight)
+API Gateway --> Trình duyệt: 200 + Access-Control-Allow-* (mock integration)
+Trình duyệt -> API Gateway: GET /tasks + Authorization
+API Gateway -> Lambda: event
+Lambda --> API Gateway: response CÓ Access-Control-Allow-Origin
+API Gateway --> Trình duyệt: 200, trình duyệt cho Angular đọc
+</fig>
+<p>Hai chỗ phải có header CORS:</p>
+<ol>
+<li><b>Preflight OPTIONS</b>: tích CORS khi tạo resource (Console tạo method OPTIONS dạng mock). Với HTTP API, cấu hình CORS ở mục CORS của API.</li>
+<li><b>Response thật</b>: với proxy integration, API Gateway <b>không</b> tự thêm header CORS vào response từ Lambda. Lambda phải tự trả <code>Access-Control-Allow-Origin</code>, như hàm <code>respond</code> ở trên.</li>
+</ol>
+<aside class="real"><p>Lỗi CORS "giả": Lambda ném exception, API Gateway trả 502 <b>không có</b> header CORS, trình duyệt báo "blocked by CORS policy". Thực ra lỗi nằm ở Lambda. Tương tự khi authorizer từ chối token (401 / 403): response do API Gateway sinh ra cũng không có CORS. Cách sửa cho trường hợp sau: vào <b>Gateway responses</b>, chọn <b>DEFAULT 4XX</b> và <b>DEFAULT 5XX</b>, thêm header <code>Access-Control-Allow-Origin</code>, rồi Deploy API. Luôn mở tab Network xem status code thật trước khi sửa CORS.</p></aside>
+
+<h2>Body base64 và file</h2>
+<p>Nếu API nhận dữ liệu nhị phân (hoặc HTTP API gửi body dạng base64), <code>isBase64Encoded</code> là <code>True</code>:</p>
+<pre lang="py">
+import base64
+
+def read_body(event) -> str:
+    body = event.get("body") or ""
+    if event.get("isBase64Encoded"):
+        body = base64.b64decode(body).decode("utf-8")
+    return body
+</pre>
+<p>Upload file qua API Gateway + Lambda bị giới hạn 6 MB (thực tế còn nhỏ hơn vì base64 làm to thêm khoảng 33%) và tốn tiền chạy Lambda. Cách đúng là presigned URL S3 (bài {{n:bat-dong-bo}}).</p>
+
+<h2>Timeout 29 giây</h2>
+<p>REST API đợi Lambda tối đa 29 giây (có thể xin tăng quota cho API Regional, đổi lại giảm throttle). Lambda còn chạy nhưng client đã nhận <code>504 Endpoint request timed out</code>. Việc nào có thể lâu (xuất báo cáo lớn, gửi hàng nghìn email, xử lý ảnh) phải chạy nền: API nhận yêu cầu, đẩy vào SQS, trả <code>202 Accepted</code> ngay, Angular hỏi lại trạng thái sau.</p>
+
+<h2>Lambda Function URL: lựa chọn đơn giản nhất</h2>
+<p>Mỗi hàm Lambda có thể bật một <b>Function URL</b> (<code>https://xxxx.lambda-url.ap-southeast-1.on.aws/</code>), không cần API Gateway. Event dùng định dạng payload 2.0. Phù hợp cho webhook, công cụ nội bộ. Không có Cognito authorizer sẵn (chỉ <code>NONE</code> hoặc <code>AWS_IAM</code>), nên ít dùng cho API chính của ứng dụng có đăng nhập.</p>
+
+<quiz q="Lambda trả về {'statusCode': 200, 'body': {'ok': True}}. Client nhận gì?">
+- 200 với body {"ok": true}
++ 502 vì body phải là chuỗi
+- 500 Internal Server Error do Lambda
+- 200 với body rỗng
+? Với proxy integration của REST API, body phải là chuỗi. Trả dict làm API Gateway báo Malformed Lambda proxy response và trả 502.
+</quiz>
+<quiz q="Trình duyệt báo lỗi CORS khi gọi POST /tasks, nhưng GET /tasks vẫn chạy. Tab Network cho thấy POST nhận status 502. Nên sửa gì trước?">
+- Thêm header CORS vào Gateway responses
+- Bật lại CORS trên Console
++ Xem log Lambda để sửa lỗi làm hàm bị 502, vì response lỗi do API Gateway sinh ra không có header CORS
+- Đổi Angular sang dùng fetch
+? Lỗi CORS ở đây chỉ là hệ quả. Gốc là Lambda lỗi khi xử lý POST (ví dụ body không đúng). Sửa lỗi Lambda, CORS tự hết.
+</quiz>
+<quiz q="Bạn thêm route DELETE /tasks/{id} trên Console nhưng gọi vẫn nhận 403 Missing Authentication Token. Thiếu bước nào?">
++ Deploy API vào stage
+- Khởi động lại Lambda
+- Tạo lại API key
+- Xoá cache trình duyệt
+? REST API chỉ áp dụng thay đổi khi deploy vào stage. 403 Missing Authentication Token là cách REST API báo "không có route này".
+</quiz>
+
+<details class="ex"><summary>Hoàn thiện API công việc</summary>
+<p>Mở rộng handler ở trên:</p>
+<ul>
+<li><code>PATCH /tasks/{id}</code>: body <code>{"title"?: string, "done"?: boolean}</code>, chỉ sửa trường có gửi. Sai kiểu trả 400.</li>
+<li><code>DELETE /tasks/{id}</code>: trả <code>204</code> không có body.</li>
+<li><code>GET /tasks?q=api</code>: lọc theo từ khoá không phân biệt hoa thường.</li>
+<li>Thêm route trên API Gateway, Deploy API, gọi thử bằng PowerShell.</li>
+</ul>
+<details class="sol"><summary>Lời giải (phần code Lambda)</summary>
+<pre lang="py">
+        if method == "PATCH" and resource == "/tasks/{id}":
+            task = TASKS.get(int(path_params["id"]))
+            if not task:
+                return respond(404, {"message": "Không tìm thấy"})
+            data = json.loads(event.get("body") or "{}")
+            if "title" in data:
+                if not isinstance(data["title"], str) or not data["title"].strip():
+                    return respond(400, {"message": "title phải là chuỗi không rỗng"})
+                task["title"] = data["title"].strip()
+            if "done" in data:
+                if not isinstance(data["done"], bool):
+                    return respond(400, {"message": "done phải là true / false"})
+                task["done"] = data["done"]
+            return respond(200, task)
+
+        if method == "DELETE" and resource == "/tasks/{id}":
+            if TASKS.pop(int(path_params["id"]), None) is None:
+                return respond(404, {"message": "Không tìm thấy"})
+            return {"statusCode": 204, "headers": CORS, "body": ""}
+</pre>
+<p>Với tìm kiếm, trong nhánh <code>GET /tasks</code> thêm: <code>if q := query.get("q"): items = [t for t in items if q.lower() in t["title"].lower()]</code>. Dấu <code>:=</code> gán và kiểm tra trong cùng một biểu thức.</p>
+</details>
+</details>

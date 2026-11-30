@@ -1,0 +1,479 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Bài 07: Tổ chức code một API Lambda thật · Lambda Python từ A đến Z</title>
+<meta name="description" content="Một hàm mỗi route hay một hàm cho cả API, router, tách handler / service / repository, kiểm tra dữ liệu, xử lý lỗi thống nhất, cấu trúc thư mục.">
+<meta name="theme-color" content="#EC7211">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+<script src="theme.js"></script>
+<script src="app.js" defer></script>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs><marker id="ar" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" class="mk"/></marker></defs></svg>
+<header class="top">
+  <button class="menu" type="button" aria-label="Mở danh sách bài"><span></span><span></span><span></span></button>
+  <a class="brand" href="index.html"><img src="favicon.svg" alt="" width="28" height="28">Lambda <b>Python</b></a>
+  <nav class="topnav"><a href="index.html#lo-trinh">Lộ trình</a><a href="lenh-hay-dung.html">Lệnh hay dùng</a><a href="loi-thuong-gap.html">Lỗi thường gặp</a><a href="thuat-ngu.html">Thuật ngữ</a></nav>
+  <button class="theme" type="button" aria-label="Đổi giao diện sáng / tối"><svg viewBox="0 0 24 24" width="20" height="20"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z" fill="currentColor"/></svg></button>
+</header>
+<div class="layout">
+  <aside class="side" aria-label="Danh sách bài">
+    <div class="prog"><div class="prog-t"><span>Tiến độ</span><b class="prog-n">0/27</b></div><div class="prog-b"><i></i></div></div>
+    <div class="sb-phase"><div class="sb-ph" style="--pc:#64748b"><span>Chặng 0</span> Khởi động</div><ol><li><a href="lo-trinh.html" data-slug="lo-trinh"><i class="dot"></i><span class="no">00</span><span class="tx">Serverless và kiến trúc dự án của bạn</span></a></li><li><a href="aws-nen-tang.html" data-slug="aws-nen-tang"><i class="dot"></i><span class="no">01</span><span class="tx">Tài khoản AWS, IAM và AWS CLI trên Windows</span></a></li></ol></div><div class="sb-phase"><div class="sb-ph" style="--pc:#3776ab"><span>Chặng 1</span> Python cho Lambda</div><ol><li><a href="python-co-ban.html" data-slug="python-co-ban"><i class="dot"></i><span class="no">02</span><span class="tx">Python nhanh cho người đã biết TypeScript</span></a></li><li><a href="python-backend.html" data-slug="python-backend"><i class="dot"></i><span class="no">03</span><span class="tx">Python viết backend: typing, pydantic, lỗi, logging</span></a></li></ol></div><div class="sb-phase"><div class="sb-ph" style="--pc:#ec7211"><span>Chặng 2</span> Lambda và API</div><ol><li><a href="lambda-hoat-dong.html" data-slug="lambda-hoat-dong"><i class="dot"></i><span class="no">04</span><span class="tx">Lambda chạy thế nào</span></a></li><li><a href="ham-dau-tien.html" data-slug="ham-dau-tien"><i class="dot"></i><span class="no">05</span><span class="tx">Hàm Lambda đầu tiên: Console, CLI và log</span></a></li><li><a href="api-gateway.html" data-slug="api-gateway"><i class="dot"></i><span class="no">06</span><span class="tx">API Gateway + Lambda: từ request tới response</span></a></li><li><a href="to-chuc-code.html" data-slug="to-chuc-code" aria-current="page"><i class="dot"></i><span class="no">07</span><span class="tx">Tổ chức code một API Lambda thật</span></a></li><li><a href="powertools.html" data-slug="powertools"><i class="dot"></i><span class="no">08</span><span class="tx">Powertools for AWS Lambda (Python)</span></a></li></ol></div><div class="sb-phase"><div class="sb-ph" style="--pc:#059669"><span>Chặng 3</span> Dữ liệu với RDS</div><ol><li><a href="vpc-rds.html" data-slug="vpc-rds"><i class="dot"></i><span class="no">09</span><span class="tx">Mạng cho RDS: VPC, security group, Lambda trong VPC</span></a></li><li><a href="python-postgres.html" data-slug="python-postgres"><i class="dot"></i><span class="no">10</span><span class="tx">Lambda nói chuyện với RDS: kết nối, truy vấn, transaction</span></a></li><li><a href="rds-tu-windows.html" data-slug="rds-tu-windows"><i class="dot"></i><span class="no">11</span><span class="tx">Kết nối RDS từ máy Windows</span></a></li><li><a href="migration-du-lieu.html" data-slug="migration-du-lieu"><i class="dot"></i><span class="no">12</span><span class="tx">Migration, dữ liệu mẫu và tối ưu truy vấn</span></a></li></ol></div><div class="sb-phase"><div class="sb-ph" style="--pc:#dc2626"><span>Chặng 4</span> Cognito và Angular</div><ol><li><a href="cognito.html" data-slug="cognito"><i class="dot"></i><span class="no">13</span><span class="tx">Cognito: user pool, token và nhóm</span></a></li><li><a href="phan-quyen-api.html" data-slug="phan-quyen-api"><i class="dot"></i><span class="no">14</span><span class="tx">Bảo vệ API: authorizer, claims và phân quyền</span></a></li><li><a href="angular-amplify.html" data-slug="angular-amplify"><i class="dot"></i><span class="no">15</span><span class="tx">Angular gọi API Lambda qua Amplify</span></a></li></ol></div><div class="sb-phase"><div class="sb-ph" style="--pc:#7c3aed"><span>Chặng 5</span> Đóng gói, deploy, vận hành</div><ol><li><a href="dong-goi.html" data-slug="dong-goi"><i class="dot"></i><span class="no">16</span><span class="tx">Đóng gói thư viện trên Windows: zip, layer, container</span></a></li><li><a href="sam.html" data-slug="sam"><i class="dot"></i><span class="no">17</span><span class="tx">Hạ tầng dạng code với AWS SAM</span></a></li><li><a href="amplify-backend.html" data-slug="amplify-backend"><i class="dot"></i><span class="no">18</span><span class="tx">Lambda Python trong dự án Amplify (Gen 1 và Gen 2)</span></a></li><li><a href="test.html" data-slug="test"><i class="dot"></i><span class="no">19</span><span class="tx">Test Lambda: pytest, moto, database thật, debug</span></a></li><li><a href="ci-cd.html" data-slug="ci-cd"><i class="dot"></i><span class="no">20</span><span class="tx">Nhiều môi trường và CI/CD</span></a></li><li><a href="giam-sat.html" data-slug="giam-sat"><i class="dot"></i><span class="no">21</span><span class="tx">Giám sát và gỡ lỗi production</span></a></li><li><a href="hieu-nang-chi-phi.html" data-slug="hieu-nang-chi-phi"><i class="dot"></i><span class="no">22</span><span class="tx">Hiệu năng và chi phí</span></a></li><li><a href="bat-dong-bo.html" data-slug="bat-dong-bo"><i class="dot"></i><span class="no">23</span><span class="tx">Việc chạy nền: SQS, EventBridge, S3, Step Functions</span></a></li><li><a href="bao-mat.html" data-slug="bao-mat"><i class="dot"></i><span class="no">24</span><span class="tx">Bảo mật cho API serverless</span></a></li></ol></div><div class="sb-phase"><div class="sb-ph" style="--pc:#0f766e"><span>Chặng 6</span> Dự án thật</div><ol><li><a href="du-an.html" data-slug="du-an"><i class="dot"></i><span class="no">25</span><span class="tx">Dự án: hệ thống &quot;Quản lý công việc&quot; từ A đến Z</span></a></li><li><a href="vao-du-an.html" data-slug="vao-du-an"><i class="dot"></i><span class="no">26</span><span class="tx">Ngày đầu vào dự án Amplify có sẵn</span></a></li></ol></div><div class="sb-phase"><div class="sb-ph" style="--pc:#64748b"><span>Tra cứu</span></div><ol><li><a href="lenh-hay-dung.html"><i class="dot plain"></i><span class="tx">Lệnh hay dùng hằng ngày</span></a></li><li><a href="loi-thuong-gap.html"><i class="dot plain"></i><span class="tx">Lỗi thường gặp và cách sửa</span></a></li><li><a href="thuat-ngu.html"><i class="dot plain"></i><span class="tx">Từ điển thuật ngữ serverless</span></a></li></ol></div>
+  </aside>
+  <div class="scrim"></div>
+  <main id="main"><article class="lesson" data-slug="to-chuc-code">
+  <header class="l-head">
+    <div class="l-meta"><span class="ph" style="--pc:#ec7211">Chặng 2 · Lambda và API</span><span>Bài 07</span><span>60 phút đọc + làm bài</span></div>
+    <h1>Tổ chức code một API Lambda thật</h1>
+    <p class="lead">Một hàm mỗi route hay một hàm cho cả API, router, tách handler / service / repository, kiểm tra dữ liệu, xử lý lỗi thống nhất, cấu trúc thư mục.</p>
+    <div class="goals"><b>Học xong bài này bạn sẽ:</b><ul><li>Chọn được cách chia hàm phù hợp</li><li>Viết API CRUD có router, validation, lỗi chuẩn</li><li>Tổ chức code dễ test, dễ đọc</li></ul></div>
+  </header>
+  <div class="prose"><h2 id="mot-ham-moi-route-hay-mot-ham-cho-ca-api"><a href="#mot-ham-moi-route-hay-mot-ham-cho-ca-api" class="anchor" aria-hidden="true">#</a>Một hàm mỗi route, hay một hàm cho cả API?</h2>
+<p>Câu hỏi đầu tiên khi thiết kế API Lambda. Cả hai cách đều phổ biến trong dự án thật.</p>
+<table>
+<tr><th></th><th>Một hàm mỗi route</th><th>Một hàm cho một nhóm / cả API ("Lambdalith")</th></tr>
+<tr><td>Ví dụ</td><td><code>listTasks</code>, <code>createTask</code>, <code>getTask</code>... mỗi cái một Lambda</td><td>Hàm <code>tasks-api</code> xử lý mọi route <code>/tasks/*</code> bằng router bên trong</td></tr>
+<tr><td>Quyền IAM</td><td>Chi tiết từng hàm (hàm chỉ đọc không có quyền ghi)</td><td>Chung cho cả nhóm</td></tr>
+<tr><td>Cold start</td><td>Nhiều hàm, mỗi hàm ít được gọi hơn nên cold start nhiều hơn</td><td>Ít hàm, môi trường được dùng lại nhiều nên ấm hơn</td></tr>
+<tr><td>Deploy, cấu hình</td><td>Nhiều tài nguyên, template dài</td><td>Gọn</td></tr>
+<tr><td>Dùng chung code</td><td>Phải dùng layer hoặc copy thư mục chung</td><td>Tự nhiên</td></tr>
+<tr><td>Amplify Gen 1</td><td>Mỗi lần <code>amplify add function</code></td><td>Mặc định: một path <code>/tasks</code> và <code>/tasks/{proxy+}</code> trỏ vào một hàm</td></tr>
+</table>
+<p>Lựa chọn hợp lý cho đa số dự án: <b>một hàm cho mỗi nhóm tài nguyên</b> (<code>tasks</code>, <code>projects</code>, <code>users</code>), bên trong có router. Đó cũng là kiểu Amplify Gen 1 tạo ra khi bạn <code>amplify add api</code> với đường dẫn <code>/tasks</code>.</p>
+<aside class="tip"><p>Route dạng <code>/tasks/{proxy+}</code> nghĩa là "mọi đường dẫn bắt đầu bằng /tasks/", và method <code>ANY</code> nghĩa là mọi method. Khi đó <code>event["resource"]</code> là <code>/tasks/{proxy+}</code>, phần còn lại nằm ở <code>pathParameters.proxy</code>. Router trong hàm phải tự khớp đường dẫn dựa trên <code>event["path"]</code>.</p></aside>
+
+<h2 id="cau-truc-thu-muc"><a href="#cau-truc-thu-muc" class="anchor" aria-hidden="true">#</a>Cấu trúc thư mục</h2>
+<div class="code"><div class="code-h"><span>cấu trúc dự án</span><button class="copy" type="button">Sao chép</button></div><pre><code>tasks-api/
+├── src/
+│   ├── app.py                   # handler: nhận event, gọi router, bắt lỗi chung
+│   ├── core/
+│   │   ├── http.py              # Request, response(), đọc event v1 / v2
+│   │   ├── router.py            # khớp method + path tới hàm xử lý
+│   │   ├── errors.py            # AppError, NotFound, Forbidden, ValidationFailed
+│   │   └── auth.py              # lấy user hiện tại từ claims
+│   ├── routes/
+│   │   └── tasks.py             # các hàm xử lý route /tasks
+│   ├── services/
+│   │   └── task_service.py      # nghiệp vụ: quy tắc, kiểm quyền
+│   ├── repositories/
+│   │   └── task_repo.py         # SQL, không có nghiệp vụ
+│   └── schemas/
+│       └── task.py              # model pydantic cho input / output
+├── tests/
+│   ├── events/                  # event mẫu JSON
+│   └── test_tasks.py
+├── requirements.txt
+└── template.yaml                # SAM (bài 17)</code></pre></div>
+<figure class="dg"><svg viewBox="0 0 637.6800000000001 288" style="min-width:600px;max-width:637.6800000000001px" role="img" aria-label="Mỗi tầng chỉ biết tầng ngay dưới nó"><g class="nd fe"><rect x="10" y="10" width="170" height="52" rx="10"/><text x="95" y="33" class="tt" text-anchor="middle">app.py</text><text x="95" y="51" class="ts" text-anchor="middle">handler</text></g><text x="200" y="41" class="tl" text-anchor="start">Đọc event, gọi router, đổi exception thành HTTP response</text><line x1="95" y1="62" x2="95" y2="80" class="ln" marker-end="url(#ar)"/><g class="nd go"><rect x="10" y="82" width="170" height="52" rx="10"/><text x="95" y="105" class="tt" text-anchor="middle">routes</text><text x="95" y="123" class="ts" text-anchor="middle">tasks.py</text></g><text x="200" y="113" class="tl" text-anchor="start">Lấy tham số, kiểm tra input bằng pydantic, gọi service</text><line x1="95" y1="134" x2="95" y2="152" class="ln" marker-end="url(#ar)"/><g class="nd go"><rect x="10" y="154" width="170" height="52" rx="10"/><text x="95" y="185" class="tt" text-anchor="middle">services</text></g><text x="200" y="185" class="tl" text-anchor="start">Nghiệp vụ và kiểm quyền: ai được làm gì</text><line x1="95" y1="206" x2="95" y2="224" class="ln" marker-end="url(#ar)"/><g class="nd db"><rect x="10" y="226" width="170" height="52" rx="10"/><text x="95" y="257" class="tt" text-anchor="middle">repositories</text></g><text x="200" y="257" class="tl" text-anchor="start">Chỉ SQL: lấy, thêm, sửa, xoá</text></svg><figcaption>Mỗi tầng chỉ biết tầng ngay dưới nó</figcaption></figure>
+<aside class="fe"><p>Giống Angular: component (route) chỉ nhận input và hiển thị, service chứa logic, còn HttpClient (repository) lo nói chuyện với bên ngoài. Tách như vậy thì test service không cần database thật, đổi database không phải sửa nghiệp vụ.</p></aside>
+
+<h2 id="tang-core-dung-chung-cho-moi-route"><a href="#tang-core-dung-chung-cho-moi-route" class="anchor" aria-hidden="true">#</a>Tầng core: dùng chung cho mọi route</h2>
+<div class="code"><div class="code-h"><span>src/core/errors.py</span><button class="copy" type="button">Sao chép</button></div><pre><code><span class="k">class</span> <span class="f">AppError</span>(Exception):
+    status = <span class="n">400</span>
+    code = <span class="s">&quot;BAD_REQUEST&quot;</span>
+
+    <span class="k">def</span> <span class="f">__init__</span>(<span class="b">self</span>, message: <span class="t">str</span>, details=<span class="k">None</span>):
+        <span class="b">super</span>().<span class="f">__init__</span>(message)
+        <span class="b">self</span>.message = message
+        <span class="b">self</span>.details = details
+
+
+<span class="k">class</span> <span class="f">ValidationFailed</span>(AppError):
+    status = <span class="n">422</span>
+    code = <span class="s">&quot;VALIDATION_FAILED&quot;</span>
+
+
+<span class="k">class</span> <span class="f">Unauthorized</span>(AppError):
+    status = <span class="n">401</span>
+    code = <span class="s">&quot;UNAUTHORIZED&quot;</span>
+
+
+<span class="k">class</span> <span class="f">Forbidden</span>(AppError):
+    status = <span class="n">403</span>
+    code = <span class="s">&quot;FORBIDDEN&quot;</span>
+
+
+<span class="k">class</span> <span class="f">NotFound</span>(AppError):
+    status = <span class="n">404</span>
+    code = <span class="s">&quot;NOT_FOUND&quot;</span>
+
+
+<span class="k">class</span> <span class="f">Conflict</span>(AppError):
+    status = <span class="n">409</span>
+    code = <span class="s">&quot;CONFLICT&quot;</span>
+
+
+<span class="k">class</span> <span class="f">InternalError</span>(AppError):
+    status = <span class="n">500</span>
+    code = <span class="s">&quot;INTERNAL&quot;</span></code></pre></div>
+<div class="code"><div class="code-h"><span>src/core/http.py</span><button class="copy" type="button">Sao chép</button></div><pre><code><span class="k">import</span> base64
+<span class="k">import</span> json
+<span class="k">import</span> os
+<span class="k">from</span> dataclasses <span class="k">import</span> <span class="b">dataclass</span>, <span class="b">field</span>
+<span class="k">from</span> typing <span class="k">import</span> <span class="t">Any</span>
+
+<span class="k">from</span> core.errors <span class="k">import</span> AppError
+<span class="k">from</span> utils.jsonx <span class="k">import</span> dumps   <span class="c"># hàm dumps hiểu Decimal / datetime ở bài 03</span>
+
+ALLOW_ORIGIN = os.environ.<span class="f">get</span>(<span class="s">&quot;ALLOW_ORIGIN&quot;</span>, <span class="s">&quot;*&quot;</span>)
+
+
+@<span class="b">dataclass</span>
+<span class="k">class</span> Request:
+    method: <span class="t">str</span>
+    path: <span class="t">str</span>
+    headers: <span class="t">dict</span>[<span class="t">str</span>, <span class="t">str</span>]
+    query: <span class="t">dict</span>[<span class="t">str</span>, <span class="t">str</span>]
+    body_raw: <span class="t">str</span>
+    claims: <span class="t">dict</span>[<span class="t">str</span>, <span class="t">Any</span>]
+    path_params: <span class="t">dict</span>[<span class="t">str</span>, <span class="t">str</span>] = <span class="b">field</span>(default_factory=<span class="t">dict</span>)   <span class="c"># router điền vào</span>
+    request_id: <span class="t">str</span> = <span class="s">&quot;&quot;</span>
+
+    @classmethod
+    <span class="k">def</span> <span class="f">from_event</span>(<span class="b">cls</span>, event: <span class="t">dict</span>) -&gt; <span class="s">&quot;Request&quot;</span>:
+        ctx = event.<span class="f">get</span>(<span class="s">&quot;requestContext&quot;</span>) <span class="k">or</span> {}
+        <span class="k">if</span> event.<span class="f">get</span>(<span class="s">&quot;version&quot;</span>) == <span class="s">&quot;2.0&quot;</span>:                       <span class="c"># HTTP API</span>
+            method = ctx[<span class="s">&quot;http&quot;</span>][<span class="s">&quot;method&quot;</span>]
+            path = event.<span class="f">get</span>(<span class="s">&quot;rawPath&quot;</span>, <span class="s">&quot;/&quot;</span>)
+            claims = ((ctx.<span class="f">get</span>(<span class="s">&quot;authorizer&quot;</span>) <span class="k">or</span> {}).<span class="f">get</span>(<span class="s">&quot;jwt&quot;</span>) <span class="k">or</span> {}).<span class="f">get</span>(<span class="s">&quot;claims&quot;</span>) <span class="k">or</span> {}
+        <span class="k">else</span>:                                                   <span class="c"># REST API</span>
+            method = event.<span class="f">get</span>(<span class="s">&quot;httpMethod&quot;</span>, <span class="s">&quot;GET&quot;</span>)
+            path = event.<span class="f">get</span>(<span class="s">&quot;path&quot;</span>, <span class="s">&quot;/&quot;</span>)
+            claims = (ctx.<span class="f">get</span>(<span class="s">&quot;authorizer&quot;</span>) <span class="k">or</span> {}).<span class="f">get</span>(<span class="s">&quot;claims&quot;</span>) <span class="k">or</span> {}
+        body = event.<span class="f">get</span>(<span class="s">&quot;body&quot;</span>) <span class="k">or</span> <span class="s">&quot;&quot;</span>
+        <span class="k">if</span> event.<span class="f">get</span>(<span class="s">&quot;isBase64Encoded&quot;</span>) <span class="k">and</span> body:
+            body = base64.<span class="f">b64decode</span>(body).<span class="f">decode</span>(<span class="s">&quot;utf-8&quot;</span>)
+        headers = {k.<span class="f">lower</span>(): v <span class="k">for</span> k, v <span class="k">in</span> (event.<span class="f">get</span>(<span class="s">&quot;headers&quot;</span>) <span class="k">or</span> {}).<span class="f">items</span>()}
+        <span class="k">return</span> <span class="b">cls</span>(method, path.<span class="f">rstrip</span>(<span class="s">&quot;/&quot;</span>) <span class="k">or</span> <span class="s">&quot;/&quot;</span>, headers, event.<span class="f">get</span>(<span class="s">&quot;queryStringParameters&quot;</span>) <span class="k">or</span> {},
+                   body, claims, request_id=ctx.<span class="f">get</span>(<span class="s">&quot;requestId&quot;</span>, <span class="s">&quot;&quot;</span>))
+
+    <span class="k">def</span> <span class="f">json</span>(<span class="b">self</span>) -&gt; <span class="t">dict</span>:
+        <span class="k">if</span> <span class="k">not</span> <span class="b">self</span>.body_raw:
+            <span class="k">return</span> {}
+        <span class="k">try</span>:
+            data = json.<span class="f">loads</span>(<span class="b">self</span>.body_raw)
+        <span class="k">except</span> json.JSONDecodeError:
+            <span class="k">raise</span> <span class="f">AppError</span>(<span class="s">&quot;Body không phải JSON hợp lệ&quot;</span>)
+        <span class="k">if</span> <span class="k">not</span> <span class="b">isinstance</span>(data, <span class="t">dict</span>):
+            <span class="k">raise</span> <span class="f">AppError</span>(<span class="s">&quot;Body phải là một object JSON&quot;</span>)
+        <span class="k">return</span> data
+
+
+<span class="k">def</span> <span class="f">response</span>(status: <span class="t">int</span>, body: <span class="t">Any</span> = <span class="k">None</span>, headers: <span class="t">dict</span> | <span class="k">None</span> = <span class="k">None</span>) -&gt; <span class="t">dict</span>:
+    h = {
+        <span class="s">&quot;Content-Type&quot;</span>: <span class="s">&quot;application/json&quot;</span>,
+        <span class="s">&quot;Access-Control-Allow-Origin&quot;</span>: ALLOW_ORIGIN,
+        <span class="s">&quot;Access-Control-Allow-Headers&quot;</span>: <span class="s">&quot;Content-Type,Authorization&quot;</span>,
+        <span class="s">&quot;Access-Control-Allow-Methods&quot;</span>: <span class="s">&quot;GET,POST,PUT,PATCH,DELETE,OPTIONS&quot;</span>,
+        **(headers <span class="k">or</span> {}),
+    }
+    <span class="k">return</span> {<span class="s">&quot;statusCode&quot;</span>: status, <span class="s">&quot;headers&quot;</span>: h, <span class="s">&quot;body&quot;</span>: <span class="s">&quot;&quot;</span> <span class="k">if</span> body <span class="k">is</span> <span class="k">None</span> <span class="k">else</span> <span class="f">dumps</span>(body)}
+
+
+<span class="k">def</span> <span class="f">error_response</span>(e: AppError, request_id: <span class="t">str</span>) -&gt; <span class="t">dict</span>:
+    payload = {<span class="s">&quot;error&quot;</span>: {<span class="s">&quot;code&quot;</span>: e.code, <span class="s">&quot;message&quot;</span>: e.message, <span class="s">&quot;requestId&quot;</span>: request_id}}
+    <span class="k">if</span> e.details:
+        payload[<span class="s">&quot;error&quot;</span>][<span class="s">&quot;details&quot;</span>] = e.details
+    <span class="k">return</span> <span class="f">response</span>(e.status, payload)</code></pre></div>
+<div class="code"><div class="code-h"><span>src/core/router.py</span><button class="copy" type="button">Sao chép</button></div><pre><code><span class="k">import</span> re
+<span class="k">from</span> typing <span class="k">import</span> Callable
+
+<span class="k">from</span> core.errors <span class="k">import</span> AppError, NotFound
+<span class="k">from</span> core.http <span class="k">import</span> Request
+
+Handler = Callable[[Request], <span class="t">tuple</span>[<span class="t">int</span>, <span class="t">object</span>]]
+
+
+<span class="k">class</span> Router:
+    <span class="k">def</span> <span class="f">__init__</span>(<span class="b">self</span>):
+        <span class="b">self</span>._routes: <span class="t">list</span>[<span class="t">tuple</span>[<span class="t">str</span>, re.Pattern, Handler]] = []
+
+    <span class="k">def</span> <span class="f">route</span>(<span class="b">self</span>, method: <span class="t">str</span>, pattern: <span class="t">str</span>):
+        <span class="c"># &quot;/tasks/{id}&quot; -&gt; ^/tasks/(?P&lt;id&gt;[^/]+)$</span>
+        regex = re.<span class="f">compile</span>(<span class="s">&quot;^&quot;</span> + re.<span class="f">sub</span>(<span class="s">r&quot;\{(\w+)\}&quot;</span>, <span class="s">r&quot;(?P&lt;\1&gt;[^/]+)&quot;</span>, pattern) + <span class="s">&quot;$&quot;</span>)
+
+        <span class="k">def</span> <span class="f">register</span>(fn: Handler) -&gt; Handler:
+            <span class="b">self</span>._routes.<span class="f">append</span>((method.<span class="f">upper</span>(), regex, fn))
+            <span class="k">return</span> fn
+        <span class="k">return</span> register
+
+    <span class="k">def</span> <span class="f">get</span>(<span class="b">self</span>, p): <span class="k">return</span> <span class="b">self</span>.<span class="f">route</span>(<span class="s">&quot;GET&quot;</span>, p)
+    <span class="k">def</span> <span class="f">post</span>(<span class="b">self</span>, p): <span class="k">return</span> <span class="b">self</span>.<span class="f">route</span>(<span class="s">&quot;POST&quot;</span>, p)
+    <span class="k">def</span> <span class="f">patch</span>(<span class="b">self</span>, p): <span class="k">return</span> <span class="b">self</span>.<span class="f">route</span>(<span class="s">&quot;PATCH&quot;</span>, p)
+    <span class="k">def</span> <span class="f">delete</span>(<span class="b">self</span>, p): <span class="k">return</span> <span class="b">self</span>.<span class="f">route</span>(<span class="s">&quot;DELETE&quot;</span>, p)
+
+    <span class="k">def</span> <span class="f">dispatch</span>(<span class="b">self</span>, req: Request):
+        path_matched = <span class="k">False</span>
+        <span class="k">for</span> method, regex, fn <span class="k">in</span> <span class="b">self</span>._routes:
+            m = regex.<span class="k">match</span>(req.path)
+            <span class="k">if</span> <span class="k">not</span> m:
+                <span class="k">continue</span>
+            path_matched = <span class="k">True</span>
+            <span class="k">if</span> method == req.method:
+                req.path_params = m.<span class="f">groupdict</span>()
+                <span class="k">return</span> <span class="f">fn</span>(req)
+        <span class="k">if</span> path_matched:
+            e = <span class="f">AppError</span>(<span class="s">f&quot;Method {req.method} không được hỗ trợ&quot;</span>)
+            e.status, e.code = <span class="n">405</span>, <span class="s">&quot;METHOD_NOT_ALLOWED&quot;</span>
+            <span class="k">raise</span> e
+        <span class="k">raise</span> <span class="f">NotFound</span>(<span class="s">f&quot;Không có route {req.method} {req.path}&quot;</span>)</code></pre></div>
+<div class="code"><div class="code-h"><span>src/core/auth.py</span><button class="copy" type="button">Sao chép</button></div><pre><code><span class="k">from</span> dataclasses <span class="k">import</span> <span class="b">dataclass</span>
+
+<span class="k">from</span> core.errors <span class="k">import</span> Unauthorized
+<span class="k">from</span> core.http <span class="k">import</span> Request
+
+
+@<span class="b">dataclass</span>(frozen=<span class="k">True</span>)
+<span class="k">class</span> CurrentUser:
+    sub: <span class="t">str</span>
+    email: <span class="t">str</span> | <span class="k">None</span>
+    groups: frozenset[<span class="t">str</span>]
+
+    <span class="k">def</span> <span class="f">is_in</span>(<span class="b">self</span>, group: <span class="t">str</span>) -&gt; <span class="t">bool</span>:
+        <span class="k">return</span> group <span class="k">in</span> <span class="b">self</span>.groups
+
+
+<span class="k">def</span> <span class="f">_parse_groups</span>(raw) -&gt; frozenset[<span class="t">str</span>]:
+    <span class="c"># REST API: &quot;admin,manager&quot; ; HTTP API: &quot;[admin manager]&quot; ; đôi khi là list</span>
+    <span class="k">if</span> <span class="k">not</span> raw:
+        <span class="k">return</span> <span class="f">frozenset</span>()
+    <span class="k">if</span> <span class="b">isinstance</span>(raw, <span class="t">list</span>):
+        <span class="k">return</span> <span class="f">frozenset</span>(raw)
+    <span class="k">return</span> <span class="f">frozenset</span>(g <span class="k">for</span> g <span class="k">in</span> raw.<span class="f">strip</span>(<span class="s">&quot;[]&quot;</span>).<span class="f">replace</span>(<span class="s">&quot;,&quot;</span>, <span class="s">&quot; &quot;</span>).<span class="f">split</span>() <span class="k">if</span> g)
+
+
+<span class="k">def</span> <span class="f">current_user</span>(req: Request) -&gt; CurrentUser:
+    sub = req.claims.<span class="f">get</span>(<span class="s">&quot;sub&quot;</span>)
+    <span class="k">if</span> <span class="k">not</span> sub:
+        <span class="k">raise</span> <span class="f">Unauthorized</span>(<span class="s">&quot;Chưa đăng nhập&quot;</span>)
+    <span class="k">return</span> <span class="f">CurrentUser</span>(sub, req.claims.<span class="f">get</span>(<span class="s">&quot;email&quot;</span>), <span class="f">_parse_groups</span>(req.claims.<span class="f">get</span>(<span class="s">&quot;cognito:groups&quot;</span>)))</code></pre></div>
+
+<h2 id="schema-repository-service-route"><a href="#schema-repository-service-route" class="anchor" aria-hidden="true">#</a>Schema, repository, service, route</h2>
+<div class="code"><div class="code-h"><span>src/schemas/task.py</span><button class="copy" type="button">Sao chép</button></div><pre><code><span class="k">from</span> <span class="t">datetime</span> <span class="k">import</span> <span class="t">date</span>
+<span class="k">from</span> typing <span class="k">import</span> Literal
+
+<span class="k">from</span> pydantic <span class="k">import</span> BaseModel, ConfigDict, Field
+
+Status = Literal[<span class="s">&quot;todo&quot;</span>, <span class="s">&quot;doing&quot;</span>, <span class="s">&quot;done&quot;</span>]
+
+
+<span class="k">class</span> <span class="f">TaskCreate</span>(BaseModel):
+    model_config = <span class="f">ConfigDict</span>(extra=<span class="s">&quot;forbid&quot;</span>, str_strip_whitespace=<span class="k">True</span>)   <span class="c"># từ chối trường lạ</span>
+    title: <span class="t">str</span> = <span class="f">Field</span>(min_length=<span class="n">1</span>, max_length=<span class="n">200</span>)
+    description: <span class="t">str</span> | <span class="k">None</span> = <span class="f">Field</span>(default=<span class="k">None</span>, max_length=<span class="n">5000</span>)
+    due_date: <span class="t">date</span> | <span class="k">None</span> = <span class="k">None</span>
+
+
+<span class="k">class</span> <span class="f">TaskUpdate</span>(BaseModel):
+    model_config = <span class="f">ConfigDict</span>(extra=<span class="s">&quot;forbid&quot;</span>, str_strip_whitespace=<span class="k">True</span>)
+    title: <span class="t">str</span> | <span class="k">None</span> = <span class="f">Field</span>(default=<span class="k">None</span>, min_length=<span class="n">1</span>, max_length=<span class="n">200</span>)
+    description: <span class="t">str</span> | <span class="k">None</span> = <span class="f">Field</span>(default=<span class="k">None</span>, max_length=<span class="n">5000</span>)
+    status: Status | <span class="k">None</span> = <span class="k">None</span>
+    due_date: <span class="t">date</span> | <span class="k">None</span> = <span class="k">None</span>
+
+
+<span class="k">class</span> <span class="f">ListQuery</span>(BaseModel):
+    status: Status | <span class="k">None</span> = <span class="k">None</span>
+    limit: <span class="t">int</span> = <span class="f">Field</span>(default=<span class="n">20</span>, ge=<span class="n">1</span>, le=<span class="n">100</span>)
+    offset: <span class="t">int</span> = <span class="f">Field</span>(default=<span class="n">0</span>, ge=<span class="n">0</span>)</code></pre></div>
+<div class="code"><div class="code-h"><span>src/repositories/task_repo.py</span><button class="copy" type="button">Sao chép</button></div><pre><code><span class="k">from</span> typing <span class="k">import</span> Protocol
+
+
+<span class="k">class</span> <span class="f">TaskRepo</span>(Protocol):
+    <span class="s">&quot;&quot;&quot;Hợp đồng của repository. Bài 10 viết bản PostgreSQL, test dùng bản trong bộ nhớ.&quot;&quot;&quot;</span>
+
+    <span class="k">def</span> <span class="f">list_by_owner</span>(<span class="b">self</span>, owner_id: <span class="t">str</span>, status: <span class="t">str</span> | <span class="k">None</span>, limit: <span class="t">int</span>, offset: <span class="t">int</span>) -&gt; <span class="t">list</span>[<span class="t">dict</span>]: ...
+    <span class="k">def</span> <span class="f">get</span>(<span class="b">self</span>, task_id: <span class="t">int</span>) -&gt; <span class="t">dict</span> | <span class="k">None</span>: ...
+    <span class="k">def</span> <span class="f">insert</span>(<span class="b">self</span>, owner_id: <span class="t">str</span>, data: <span class="t">dict</span>) -&gt; <span class="t">dict</span>: ...
+    <span class="k">def</span> <span class="f">update</span>(<span class="b">self</span>, task_id: <span class="t">int</span>, data: <span class="t">dict</span>) -&gt; <span class="t">dict</span>: ...
+    <span class="k">def</span> <span class="f">delete</span>(<span class="b">self</span>, task_id: <span class="t">int</span>) -&gt; <span class="k">None</span>: ...
+
+
+<span class="k">class</span> MemoryTaskRepo:
+    <span class="k">def</span> <span class="f">__init__</span>(<span class="b">self</span>):
+        <span class="b">self</span>.rows: <span class="t">dict</span>[<span class="t">int</span>, <span class="t">dict</span>] = {}
+        <span class="b">self</span>.next_id = <span class="n">1</span>
+
+    <span class="k">def</span> <span class="f">list_by_owner</span>(<span class="b">self</span>, owner_id, status, limit, offset):
+        rows = [r <span class="k">for</span> r <span class="k">in</span> <span class="b">self</span>.rows.<span class="f">values</span>() <span class="k">if</span> r[<span class="s">&quot;owner_id&quot;</span>] == owner_id <span class="k">and</span> (status <span class="k">is</span> <span class="k">None</span> <span class="k">or</span> r[<span class="s">&quot;status&quot;</span>] == status)]
+        <span class="k">return</span> <span class="b">sorted</span>(rows, key=<span class="k">lambda</span> r: r[<span class="s">&quot;id&quot;</span>])[offset:offset + limit]
+
+    <span class="k">def</span> <span class="f">get</span>(<span class="b">self</span>, task_id):
+        <span class="k">return</span> <span class="b">self</span>.rows.<span class="f">get</span>(task_id)
+
+    <span class="k">def</span> <span class="f">insert</span>(<span class="b">self</span>, owner_id, data):
+        row = {<span class="s">&quot;id&quot;</span>: <span class="b">self</span>.next_id, <span class="s">&quot;owner_id&quot;</span>: owner_id, <span class="s">&quot;status&quot;</span>: <span class="s">&quot;todo&quot;</span>, <span class="s">&quot;description&quot;</span>: <span class="k">None</span>, <span class="s">&quot;due_date&quot;</span>: <span class="k">None</span>, **data}
+        <span class="b">self</span>.rows[<span class="b">self</span>.next_id] = row
+        <span class="b">self</span>.next_id += <span class="n">1</span>
+        <span class="k">return</span> row
+
+    <span class="k">def</span> <span class="f">update</span>(<span class="b">self</span>, task_id, data):
+        <span class="b">self</span>.rows[task_id].<span class="f">update</span>(data)
+        <span class="k">return</span> <span class="b">self</span>.rows[task_id]
+
+    <span class="k">def</span> <span class="f">delete</span>(<span class="b">self</span>, task_id):
+        <span class="b">self</span>.rows.<span class="f">pop</span>(task_id, <span class="k">None</span>)</code></pre></div>
+<div class="code"><div class="code-h"><span>src/services/task_service.py</span><button class="copy" type="button">Sao chép</button></div><pre><code><span class="k">from</span> core.auth <span class="k">import</span> CurrentUser
+<span class="k">from</span> core.errors <span class="k">import</span> Forbidden, NotFound
+<span class="k">from</span> repositories.task_repo <span class="k">import</span> TaskRepo
+<span class="k">from</span> schemas.task <span class="k">import</span> ListQuery, TaskCreate, TaskUpdate
+
+
+<span class="k">class</span> TaskService:
+    <span class="k">def</span> <span class="f">__init__</span>(<span class="b">self</span>, repo: TaskRepo):
+        <span class="b">self</span>.repo = repo
+
+    <span class="k">def</span> <span class="f">_get_owned</span>(<span class="b">self</span>, user: CurrentUser, task_id: <span class="t">int</span>) -&gt; <span class="t">dict</span>:
+        task = <span class="b">self</span>.repo.<span class="f">get</span>(task_id)
+        <span class="k">if</span> task <span class="k">is</span> <span class="k">None</span>:
+            <span class="k">raise</span> <span class="f">NotFound</span>(<span class="s">f&quot;Không có công việc {task_id}&quot;</span>)
+        <span class="k">if</span> task[<span class="s">&quot;owner_id&quot;</span>] != user.sub <span class="k">and</span> <span class="k">not</span> user.<span class="f">is_in</span>(<span class="s">&quot;admin&quot;</span>):
+            <span class="c"># Trả 404 thay vì 403 cũng là lựa chọn phổ biến: không cho biết id đó có tồn tại</span>
+            <span class="k">raise</span> <span class="f">Forbidden</span>(<span class="s">&quot;Bạn không có quyền với công việc này&quot;</span>)
+        <span class="k">return</span> task
+
+    <span class="k">def</span> <span class="t">list</span>(<span class="b">self</span>, user: CurrentUser, q: ListQuery) -&gt; <span class="t">list</span>[<span class="t">dict</span>]:
+        <span class="k">return</span> <span class="b">self</span>.repo.<span class="f">list_by_owner</span>(user.sub, q.status, q.limit, q.offset)
+
+    <span class="k">def</span> <span class="f">get</span>(<span class="b">self</span>, user: CurrentUser, task_id: <span class="t">int</span>) -&gt; <span class="t">dict</span>:
+        <span class="k">return</span> <span class="b">self</span>.<span class="f">_get_owned</span>(user, task_id)
+
+    <span class="k">def</span> <span class="f">create</span>(<span class="b">self</span>, user: CurrentUser, data: TaskCreate) -&gt; <span class="t">dict</span>:
+        <span class="k">return</span> <span class="b">self</span>.repo.<span class="f">insert</span>(user.sub, data.<span class="f">model_dump</span>())
+
+    <span class="k">def</span> <span class="f">update</span>(<span class="b">self</span>, user: CurrentUser, task_id: <span class="t">int</span>, data: TaskUpdate) -&gt; <span class="t">dict</span>:
+        <span class="b">self</span>.<span class="f">_get_owned</span>(user, task_id)
+        changes = data.<span class="f">model_dump</span>(exclude_unset=<span class="k">True</span>)     <span class="c"># chỉ những trường client gửi lên</span>
+        <span class="k">return</span> <span class="b">self</span>.repo.<span class="f">update</span>(task_id, changes) <span class="k">if</span> changes <span class="k">else</span> <span class="b">self</span>.repo.<span class="f">get</span>(task_id)
+
+    <span class="k">def</span> <span class="f">delete</span>(<span class="b">self</span>, user: CurrentUser, task_id: <span class="t">int</span>) -&gt; <span class="k">None</span>:
+        <span class="b">self</span>.<span class="f">_get_owned</span>(user, task_id)
+        <span class="b">self</span>.repo.<span class="f">delete</span>(task_id)</code></pre></div>
+<div class="code"><div class="code-h"><span>src/routes/tasks.py</span><button class="copy" type="button">Sao chép</button></div><pre><code><span class="k">from</span> pydantic <span class="k">import</span> ValidationError
+
+<span class="k">from</span> core.auth <span class="k">import</span> current_user
+<span class="k">from</span> core.errors <span class="k">import</span> AppError, ValidationFailed
+<span class="k">from</span> core.http <span class="k">import</span> Request
+<span class="k">from</span> core.router <span class="k">import</span> Router
+<span class="k">from</span> schemas.task <span class="k">import</span> ListQuery, TaskCreate, TaskUpdate
+<span class="k">from</span> services.task_service <span class="k">import</span> TaskService
+
+router = <span class="f">Router</span>()
+service: TaskService  <span class="c"># app.py gán khi khởi động</span>
+
+
+<span class="k">def</span> <span class="f">parse</span>(model, data):
+    <span class="k">try</span>:
+        <span class="k">return</span> model.<span class="f">model_validate</span>(data)
+    <span class="k">except</span> ValidationError <span class="k">as</span> e:
+        details = [{<span class="s">&quot;field&quot;</span>: <span class="s">&quot;.&quot;</span>.<span class="f">join</span>(<span class="b">map</span>(<span class="t">str</span>, err[<span class="s">&quot;loc&quot;</span>])), <span class="s">&quot;message&quot;</span>: err[<span class="s">&quot;msg&quot;</span>]} <span class="k">for</span> err <span class="k">in</span> e.<span class="f">errors</span>()]
+        <span class="k">raise</span> <span class="f">ValidationFailed</span>(<span class="s">&quot;Dữ liệu không hợp lệ&quot;</span>, details)
+
+
+<span class="k">def</span> <span class="f">task_id</span>(req: Request) -&gt; <span class="t">int</span>:
+    <span class="k">try</span>:
+        <span class="k">return</span> <span class="t">int</span>(req.path_params[<span class="s">&quot;id&quot;</span>])
+    <span class="k">except</span> ValueError:
+        <span class="k">raise</span> <span class="f">AppError</span>(<span class="s">&quot;id phải là số nguyên&quot;</span>)
+
+
+@router.<span class="f">get</span>(<span class="s">&quot;/tasks&quot;</span>)
+<span class="k">def</span> <span class="f">list_tasks</span>(req: Request):
+    q = <span class="f">parse</span>(ListQuery, req.query)
+    <span class="k">return</span> <span class="n">200</span>, {<span class="s">&quot;items&quot;</span>: service.<span class="t">list</span>(<span class="f">current_user</span>(req), q), <span class="s">&quot;limit&quot;</span>: q.limit, <span class="s">&quot;offset&quot;</span>: q.offset}
+
+
+@router.<span class="f">post</span>(<span class="s">&quot;/tasks&quot;</span>)
+<span class="k">def</span> <span class="f">create_task</span>(req: Request):
+    <span class="k">return</span> <span class="n">201</span>, service.<span class="f">create</span>(<span class="f">current_user</span>(req), <span class="f">parse</span>(TaskCreate, req.<span class="f">json</span>()))
+
+
+@router.<span class="f">get</span>(<span class="s">&quot;/tasks/{id}&quot;</span>)
+<span class="k">def</span> <span class="f">get_task</span>(req: Request):
+    <span class="k">return</span> <span class="n">200</span>, service.<span class="f">get</span>(<span class="f">current_user</span>(req), <span class="f">task_id</span>(req))
+
+
+@router.<span class="f">patch</span>(<span class="s">&quot;/tasks/{id}&quot;</span>)
+<span class="k">def</span> <span class="f">update_task</span>(req: Request):
+    <span class="k">return</span> <span class="n">200</span>, service.<span class="f">update</span>(<span class="f">current_user</span>(req), <span class="f">task_id</span>(req), <span class="f">parse</span>(TaskUpdate, req.<span class="f">json</span>()))
+
+
+@router.<span class="f">delete</span>(<span class="s">&quot;/tasks/{id}&quot;</span>)
+<span class="k">def</span> <span class="f">delete_task</span>(req: Request):
+    service.<span class="f">delete</span>(<span class="f">current_user</span>(req), <span class="f">task_id</span>(req))
+    <span class="k">return</span> <span class="n">204</span>, <span class="k">None</span></code></pre></div>
+
+<h2 id="handler-cho-duy-nhat-doi-exception-thanh-response"><a href="#handler-cho-duy-nhat-doi-exception-thanh-response" class="anchor" aria-hidden="true">#</a>Handler: chỗ duy nhất đổi exception thành response</h2>
+<div class="code"><div class="code-h"><span>src/app.py</span><button class="copy" type="button">Sao chép</button></div><pre><code><span class="k">import</span> logging
+<span class="k">import</span> os
+
+<span class="k">from</span> core.errors <span class="k">import</span> AppError, InternalError
+<span class="k">from</span> core.http <span class="k">import</span> Request, error_response, response
+<span class="k">from</span> repositories.task_repo <span class="k">import</span> MemoryTaskRepo
+<span class="k">from</span> routes <span class="k">import</span> tasks
+<span class="k">from</span> services.task_service <span class="k">import</span> TaskService
+
+logger = logging.<span class="f">getLogger</span>()
+logger.<span class="f">setLevel</span>(os.environ.<span class="f">get</span>(<span class="s">&quot;LOG_LEVEL&quot;</span>, <span class="s">&quot;INFO&quot;</span>))
+
+<span class="c"># Khởi tạo một lần mỗi môi trường. Bài 10 thay MemoryTaskRepo bằng PgTaskRepo</span>
+tasks.service = <span class="f">TaskService</span>(<span class="f">MemoryTaskRepo</span>())
+router = tasks.router            <span class="c"># nhiều nhóm route thì dùng router.include(...) hoặc mỗi nhóm một hàm Lambda</span>
+
+
+<span class="k">def</span> <span class="f">handler</span>(event, context):
+    req = Request.<span class="f">from_event</span>(event)
+    <span class="k">if</span> req.method == <span class="s">&quot;OPTIONS&quot;</span>:                       <span class="c"># preflight nếu được chuyển vào Lambda</span>
+        <span class="k">return</span> <span class="f">response</span>(<span class="n">204</span>)
+    <span class="k">try</span>:
+        status, body = router.<span class="f">dispatch</span>(req)
+        <span class="k">return</span> <span class="f">response</span>(status, body)
+    <span class="k">except</span> AppError <span class="k">as</span> e:
+        logger.<span class="f">info</span>(<span class="s">&quot;Lỗi nghiệp vụ %s: %s&quot;</span>, e.code, e.message)
+        <span class="k">return</span> <span class="f">error_response</span>(e, req.request_id)
+    <span class="k">except</span> Exception:
+        logger.<span class="f">exception</span>(<span class="s">&quot;Lỗi không mong đợi khi xử lý %s %s&quot;</span>, req.method, req.path)
+        <span class="k">return</span> <span class="f">error_response</span>(<span class="f">InternalError</span>(<span class="s">&quot;Lỗi hệ thống, vui lòng thử lại&quot;</span>), req.request_id)</code></pre></div>
+<p>Kết quả khi gửi dữ liệu sai: Angular nhận một cấu trúc lỗi thống nhất, dễ hiển thị lên form.</p>
+<div class="term sim" role="img" aria-label="Terminal — kết quả minh hoạ"><div class="term-h"><i></i><i></i><i></i><span>Terminal — kết quả minh hoạ</span><b class="term-sim">Mô phỏng</b></div><pre><span class="t-ps">PS C:\code&gt; </span><span class="t-c">curl.exe -s -X POST &quot;$API/tasks&quot; -H &quot;Authorization: $TOKEN&quot; -H &quot;Content-Type: application/json&quot; -d '{\&quot;title\&quot;: \&quot;\&quot;, \&quot;priority\&quot;: 1}'</span>
+{&quot;error&quot;: {&quot;code&quot;: &quot;VALIDATION_FAILED&quot;, &quot;message&quot;: &quot;Dữ liệu không hợp lệ&quot;, &quot;requestId&quot;: &quot;a1b2...&quot;, &quot;details&quot;: [{&quot;field&quot;: &quot;title&quot;, &quot;message&quot;: &quot;String should have at least 1 character&quot;}, {&quot;field&quot;: &quot;priority&quot;, &quot;message&quot;: &quot;Extra inputs are not permitted&quot;}]}}</pre></div>
+<aside class="prod"><p>Lỗi 5xx không bao giờ trả chi tiết exception (stack trace, câu SQL) cho client. Client chỉ nhận thông báo chung kèm <code>requestId</code>. Người dùng báo lỗi kèm requestId, bạn tìm trong CloudWatch ra ngay stack trace (bài 21).</p></aside>
+<aside class="tip"><p>Đoạn router tự viết ở trên để bạn hiểu cơ chế. Trong dự án thật, dùng <b>Powertools Event Handler</b> (bài tiếp theo) làm đúng việc này, được kiểm thử kỹ và có thêm validation, CORS, OpenAPI. Nếu dự án của bạn đã có router tự viết kiểu này, giờ bạn đọc hiểu được nó.</p></aside>
+
+<h2 id="thu-tu-import-va-sys-path"><a href="#thu-tu-import-va-sys-path" class="anchor" aria-hidden="true">#</a>Thứ tự import và sys.path</h2>
+<p>Code nằm trong <code>src/</code>, khi deploy thì nội dung của <code>src/</code> được đặt ở gốc gói zip (SAM: <code>CodeUri: src/</code>). Vì thế import viết <code>from core.http import ...</code>, không viết <code>from src.core.http</code>. Khi chạy test ở máy, cần cho Python biết <code>src</code> là gốc:</p>
+<div class="code"><div class="code-h"><span>pyproject.toml (đoạn cho pytest)</span><button class="copy" type="button">Sao chép</button></div><pre><code>[tool.pytest.ini_options]
+pythonpath = [<span class="s">&quot;src&quot;</span>]
+testpaths = [<span class="s">&quot;tests&quot;</span>]</code></pre></div>
+
+<div class="quiz"><p class="qq"><b>Câu hỏi nhanh.</b> Service phát hiện task không thuộc user hiện tại. Nó nên làm gì?</p><div class="qo"><button type="button" class="opt">Trả về dict {'statusCode': 403, ...}</button><button type="button" class="opt" data-ok>raise Forbidden(...) và để handler đổi thành response 403</button><button type="button" class="opt">In ra log rồi trả None</button><button type="button" class="opt">Gọi trực tiếp API Gateway để trả lỗi</button></div><p class="why" hidden>Service không biết gì về HTTP. Nó ném exception nghiệp vụ, tầng handler là chỗ duy nhất đổi exception thành HTTP response. Nhờ vậy service dùng lại được cho SQS, test, script.</p></div>
+<div class="quiz"><p class="qq"><b>Câu hỏi nhanh.</b> Vì sao dùng data.model_dump(exclude_unset=True) khi cập nhật?</p><div class="qo"><button type="button" class="opt" data-ok>Để chỉ cập nhật những trường client thật sự gửi lên, không ghi đè trường khác thành None</button><button type="button" class="opt">Để pydantic chạy nhanh hơn</button><button type="button" class="opt">Vì model_dump mặc định bỏ mọi giá trị None</button><button type="button" class="opt">Để tránh SQL injection</button></div><p class="why" hidden>PATCH chỉ sửa một phần. Nếu dùng model_dump() thường, trường không gửi sẽ có giá trị mặc định None và ghi đè dữ liệu cũ.</p></div>
+
+<details class="ex"><summary>Thêm tài nguyên comments</summary>
+<p>Thêm <code>GET /tasks/{id}/comments</code> và <code>POST /tasks/{id}/comments</code> theo đúng cấu trúc tầng: schema <code>CommentCreate</code> (nội dung 1 đến 2000 ký tự), repository trong bộ nhớ, service kiểm tra người dùng có quyền với task trước khi đọc / thêm comment, route mới. Viết một event mẫu JSON và gọi thử handler bằng <code>python -c</code>.</p>
+<details class="sol"><summary>Gợi ý</summary>
+<ul>
+<li>Service comment cần dùng lại <code>TaskService._get_owned</code>: truyền <code>TaskService</code> vào constructor của <code>CommentService</code>, hoặc đưa hàm kiểm quyền ra một module chung.</li>
+<li>Route: <code>@router.get("/tasks/{id}/comments")</code>. Regex của router đã hỗ trợ nhiều đoạn đường dẫn.</li>
+<li>Chạy thử ở máy:</li>
+</ul>
+<div class="code"><div class="code-h"><span>PowerShell (Windows)</span><button class="copy" type="button">Sao chép</button></div><pre><code><span class="k">cd</span> src
+<span class="k">python</span> -c <span class="s">&quot;import json, app; e = json.load(open('../tests/events/list_comments.json')); print(app.handler(e, None))&quot;</span></code></pre></div>
+<p>Event mẫu cần có <code>httpMethod</code>, <code>path</code>, <code>requestContext.authorizer.claims.sub</code>.</p>
+</details>
+</details>
+</div>
+  <div class="done-box"><button class="done-btn" type="button" data-slug="to-chuc-code">Đánh dấu đã học xong bài này</button></div>
+  <nav class="pn"><a class="prev" href="api-gateway.html"><small>Bài trước</small>API Gateway + Lambda: từ request tới response</a><a class="next" href="powertools.html"><small>Bài tiếp theo</small>Powertools for AWS Lambda (Python)</a></nav>
+</article></main>
+  <nav class="toc" aria-label="Trong bài này"><div class="toc-h">Trong bài này</div><a href="#mot-ham-moi-route-hay-mot-ham-cho-ca-api">Một hàm mỗi route, hay một hàm cho cả API?</a><a href="#cau-truc-thu-muc">Cấu trúc thư mục</a><a href="#tang-core-dung-chung-cho-moi-route">Tầng core: dùng chung cho mọi route</a><a href="#schema-repository-service-route">Schema, repository, service, route</a><a href="#handler-cho-duy-nhat-doi-exception-thanh-response">Handler: chỗ duy nhất đổi exception thành response</a><a href="#thu-tu-import-va-sys-path">Thứ tự import và sys.path</a></nav>
+</div>
+</body>
+</html>

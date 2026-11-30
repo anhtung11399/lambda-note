@@ -1,0 +1,189 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Bài 00: Serverless và kiến trúc dự án của bạn · Lambda Python từ A đến Z</title>
+<meta name="description" content="Một request từ Angular đi qua Amplify, Cognito, API Gateway, Lambda tới RDS ra sao, mỗi mảnh làm gì, và lộ trình học này dẫn bạn đi thế nào.">
+<meta name="theme-color" content="#EC7211">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+<script src="theme.js"></script>
+<script src="app.js" defer></script>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs><marker id="ar" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" class="mk"/></marker></defs></svg>
+<header class="top">
+  <button class="menu" type="button" aria-label="Mở danh sách bài"><span></span><span></span><span></span></button>
+  <a class="brand" href="index.html"><img src="favicon.svg" alt="" width="28" height="28">Lambda <b>Python</b></a>
+  <nav class="topnav"><a href="index.html#lo-trinh">Lộ trình</a><a href="lenh-hay-dung.html">Lệnh hay dùng</a><a href="loi-thuong-gap.html">Lỗi thường gặp</a><a href="thuat-ngu.html">Thuật ngữ</a></nav>
+  <button class="theme" type="button" aria-label="Đổi giao diện sáng / tối"><svg viewBox="0 0 24 24" width="20" height="20"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z" fill="currentColor"/></svg></button>
+</header>
+<div class="layout">
+  <aside class="side" aria-label="Danh sách bài">
+    <div class="prog"><div class="prog-t"><span>Tiến độ</span><b class="prog-n">0/27</b></div><div class="prog-b"><i></i></div></div>
+    <div class="sb-phase"><div class="sb-ph" style="--pc:#64748b"><span>Chặng 0</span> Khởi động</div><ol><li><a href="lo-trinh.html" data-slug="lo-trinh" aria-current="page"><i class="dot"></i><span class="no">00</span><span class="tx">Serverless và kiến trúc dự án của bạn</span></a></li><li><a href="aws-nen-tang.html" data-slug="aws-nen-tang"><i class="dot"></i><span class="no">01</span><span class="tx">Tài khoản AWS, IAM và AWS CLI trên Windows</span></a></li></ol></div><div class="sb-phase"><div class="sb-ph" style="--pc:#3776ab"><span>Chặng 1</span> Python cho Lambda</div><ol><li><a href="python-co-ban.html" data-slug="python-co-ban"><i class="dot"></i><span class="no">02</span><span class="tx">Python nhanh cho người đã biết TypeScript</span></a></li><li><a href="python-backend.html" data-slug="python-backend"><i class="dot"></i><span class="no">03</span><span class="tx">Python viết backend: typing, pydantic, lỗi, logging</span></a></li></ol></div><div class="sb-phase"><div class="sb-ph" style="--pc:#ec7211"><span>Chặng 2</span> Lambda và API</div><ol><li><a href="lambda-hoat-dong.html" data-slug="lambda-hoat-dong"><i class="dot"></i><span class="no">04</span><span class="tx">Lambda chạy thế nào</span></a></li><li><a href="ham-dau-tien.html" data-slug="ham-dau-tien"><i class="dot"></i><span class="no">05</span><span class="tx">Hàm Lambda đầu tiên: Console, CLI và log</span></a></li><li><a href="api-gateway.html" data-slug="api-gateway"><i class="dot"></i><span class="no">06</span><span class="tx">API Gateway + Lambda: từ request tới response</span></a></li><li><a href="to-chuc-code.html" data-slug="to-chuc-code"><i class="dot"></i><span class="no">07</span><span class="tx">Tổ chức code một API Lambda thật</span></a></li><li><a href="powertools.html" data-slug="powertools"><i class="dot"></i><span class="no">08</span><span class="tx">Powertools for AWS Lambda (Python)</span></a></li></ol></div><div class="sb-phase"><div class="sb-ph" style="--pc:#059669"><span>Chặng 3</span> Dữ liệu với RDS</div><ol><li><a href="vpc-rds.html" data-slug="vpc-rds"><i class="dot"></i><span class="no">09</span><span class="tx">Mạng cho RDS: VPC, security group, Lambda trong VPC</span></a></li><li><a href="python-postgres.html" data-slug="python-postgres"><i class="dot"></i><span class="no">10</span><span class="tx">Lambda nói chuyện với RDS: kết nối, truy vấn, transaction</span></a></li><li><a href="rds-tu-windows.html" data-slug="rds-tu-windows"><i class="dot"></i><span class="no">11</span><span class="tx">Kết nối RDS từ máy Windows</span></a></li><li><a href="migration-du-lieu.html" data-slug="migration-du-lieu"><i class="dot"></i><span class="no">12</span><span class="tx">Migration, dữ liệu mẫu và tối ưu truy vấn</span></a></li></ol></div><div class="sb-phase"><div class="sb-ph" style="--pc:#dc2626"><span>Chặng 4</span> Cognito và Angular</div><ol><li><a href="cognito.html" data-slug="cognito"><i class="dot"></i><span class="no">13</span><span class="tx">Cognito: user pool, token và nhóm</span></a></li><li><a href="phan-quyen-api.html" data-slug="phan-quyen-api"><i class="dot"></i><span class="no">14</span><span class="tx">Bảo vệ API: authorizer, claims và phân quyền</span></a></li><li><a href="angular-amplify.html" data-slug="angular-amplify"><i class="dot"></i><span class="no">15</span><span class="tx">Angular gọi API Lambda qua Amplify</span></a></li></ol></div><div class="sb-phase"><div class="sb-ph" style="--pc:#7c3aed"><span>Chặng 5</span> Đóng gói, deploy, vận hành</div><ol><li><a href="dong-goi.html" data-slug="dong-goi"><i class="dot"></i><span class="no">16</span><span class="tx">Đóng gói thư viện trên Windows: zip, layer, container</span></a></li><li><a href="sam.html" data-slug="sam"><i class="dot"></i><span class="no">17</span><span class="tx">Hạ tầng dạng code với AWS SAM</span></a></li><li><a href="amplify-backend.html" data-slug="amplify-backend"><i class="dot"></i><span class="no">18</span><span class="tx">Lambda Python trong dự án Amplify (Gen 1 và Gen 2)</span></a></li><li><a href="test.html" data-slug="test"><i class="dot"></i><span class="no">19</span><span class="tx">Test Lambda: pytest, moto, database thật, debug</span></a></li><li><a href="ci-cd.html" data-slug="ci-cd"><i class="dot"></i><span class="no">20</span><span class="tx">Nhiều môi trường và CI/CD</span></a></li><li><a href="giam-sat.html" data-slug="giam-sat"><i class="dot"></i><span class="no">21</span><span class="tx">Giám sát và gỡ lỗi production</span></a></li><li><a href="hieu-nang-chi-phi.html" data-slug="hieu-nang-chi-phi"><i class="dot"></i><span class="no">22</span><span class="tx">Hiệu năng và chi phí</span></a></li><li><a href="bat-dong-bo.html" data-slug="bat-dong-bo"><i class="dot"></i><span class="no">23</span><span class="tx">Việc chạy nền: SQS, EventBridge, S3, Step Functions</span></a></li><li><a href="bao-mat.html" data-slug="bao-mat"><i class="dot"></i><span class="no">24</span><span class="tx">Bảo mật cho API serverless</span></a></li></ol></div><div class="sb-phase"><div class="sb-ph" style="--pc:#0f766e"><span>Chặng 6</span> Dự án thật</div><ol><li><a href="du-an.html" data-slug="du-an"><i class="dot"></i><span class="no">25</span><span class="tx">Dự án: hệ thống &quot;Quản lý công việc&quot; từ A đến Z</span></a></li><li><a href="vao-du-an.html" data-slug="vao-du-an"><i class="dot"></i><span class="no">26</span><span class="tx">Ngày đầu vào dự án Amplify có sẵn</span></a></li></ol></div><div class="sb-phase"><div class="sb-ph" style="--pc:#64748b"><span>Tra cứu</span></div><ol><li><a href="lenh-hay-dung.html"><i class="dot plain"></i><span class="tx">Lệnh hay dùng hằng ngày</span></a></li><li><a href="loi-thuong-gap.html"><i class="dot plain"></i><span class="tx">Lỗi thường gặp và cách sửa</span></a></li><li><a href="thuat-ngu.html"><i class="dot plain"></i><span class="tx">Từ điển thuật ngữ serverless</span></a></li></ol></div>
+  </aside>
+  <div class="scrim"></div>
+  <main id="main"><article class="lesson" data-slug="lo-trinh">
+  <header class="l-head">
+    <div class="l-meta"><span class="ph" style="--pc:#64748b">Chặng 0 · Khởi động</span><span>Bài 00</span><span>30 phút đọc + làm bài</span></div>
+    <h1>Serverless và kiến trúc dự án của bạn</h1>
+    <p class="lead">Một request từ Angular đi qua Amplify, Cognito, API Gateway, Lambda tới RDS ra sao, mỗi mảnh làm gì, và lộ trình học này dẫn bạn đi thế nào.</p>
+    <div class="goals"><b>Học xong bài này bạn sẽ:</b><ul><li>Vẽ lại được kiến trúc Amplify + Cognito + API Gateway + Lambda + RDS</li><li>Biết mỗi dịch vụ chịu trách nhiệm gì và lỗi thường nằm ở đâu</li><li>Biết serverless khác server truyền thống ở những điểm nào</li></ul></div>
+  </header>
+  <div class="prose"><h2 id="serverless-la-gi-noi-cho-dung"><a href="#serverless-la-gi-noi-cho-dung" class="anchor" aria-hidden="true">#</a>Serverless là gì, nói cho đúng</h2>
+<p>"Serverless" không có nghĩa là không có server. Server vẫn có, nhưng <b>AWS lo phần server</b>: cài hệ điều hành, vá lỗi bảo mật, tăng giảm số máy khi lượng người dùng thay đổi. Bạn chỉ viết <b>hàm</b> xử lý từng request và trả tiền theo số lần hàm chạy.</p>
+<table>
+<tr><th></th><th>Server truyền thống (EC2, VPS, container)</th><th>Serverless (Lambda)</th></tr>
+<tr><td>Bạn viết gì</td><td>Cả chương trình server: mở cổng, nhận request, định tuyến, chạy liên tục</td><td>Một hàm <code>handler(event, context)</code>, nhận một sự kiện, trả kết quả</td></tr>
+<tr><td>Ai chạy server</td><td>Bạn (hoặc đội vận hành)</td><td>AWS</td></tr>
+<tr><td>Khi không ai dùng</td><td>Vẫn chạy, vẫn tốn tiền</td><td>Không chạy, gần như không tốn tiền</td></tr>
+<tr><td>Khi đông người dùng</td><td>Phải tự thêm máy, cấu hình load balancer</td><td>AWS tự chạy thêm nhiều bản sao của hàm</td></tr>
+<tr><td>Trạng thái trong bộ nhớ</td><td>Giữ được lâu (cache, session trong RAM)</td><td>Không tin được: mỗi bản sao có thể bị tắt bất cứ lúc nào</td></tr>
+<tr><td>Thời gian chạy tối đa</td><td>Không giới hạn</td><td>15 phút mỗi lần gọi (qua API Gateway thì khoảng 29 giây)</td></tr>
+</table>
+<aside class="fe"><p>Nếu bạn từng viết Angular: một hàm Lambda giống một <b>pure function</b> được gọi mỗi khi có request. Bạn không quản lý vòng đời của "ứng dụng", chỉ viết logic xử lý một sự kiện. Phần "chạy ở đâu, chạy mấy bản" do nền tảng lo, giống như bạn không tự quản lý thread của trình duyệt.</p></aside>
+
+<h2 id="kien-truc-du-an-cua-ban"><a href="#kien-truc-du-an-cua-ban" class="anchor" aria-hidden="true">#</a>Kiến trúc dự án của bạn</h2>
+<p>Dự án dùng bộ dịch vụ rất phổ biến của AWS cho ứng dụng web. Hãy nhìn tổng thể trước, rồi đi vào từng mảnh.</p>
+<figure class="dg arch"><svg viewBox="0 0 920 330" style="min-width:640px;max-width:920px" role="img" aria-label="Kiến trúc điển hình: Angular trên Amplify Hosting, đăng nhập bằng Cognito, API Gateway kiểm token rồi gọi Lambda Python, Lambda nằm trong VPC để đọc ghi RDS"><g class="ag ag-cloud"><rect x="10" y="10" width="900" height="310" rx="14"/><text x="20" y="28" class="ag-t">AWS Cloud (một region, ví dụ ap-southeast-1 Singapore)</text></g><g class="ag ag-vpc"><rect x="540" y="40" width="360" height="270" rx="8"/><text x="550" y="58" class="ag-t">VPC</text></g><g class="ag ag-private"><rect x="560" y="70" width="330" height="220" rx="8"/><text x="570" y="88" class="ag-t">Private subnet (không ra Internet trực tiếp)</text></g><path d="M60.0 144.0 L60.0 80.0 L144.0 80.0" class="ae" marker-end="url(#ar)"/><path d="M60.0 228.0 L60.0 250.0 L144.0 250.0" class="ae" marker-end="url(#ar)"/><path d="M86.0 170.0 L304.0 170.0" class="ae" marker-end="url(#ar)"/><path d="M356.0 170.0 L444.0 170.0" class="ae" marker-end="url(#ar)"/><path d="M496.0 170.0 L614.0 170.0" class="ae" marker-end="url(#ar)"/><path d="M666.0 170.0 L774.0 170.0" class="ae" marker-end="url(#ar)"/><path d="M640.0 214.0 L640.0 234.0" class="ae ds" marker-end="url(#ar)"/><path d="M470.0 228.0 L470.0 244.0" class="ae ds" marker-end="url(#ar)"/><g class="an an-gen"><rect x="38" y="148" width="44" height="44" rx="9"/><text x="60" y="174.5" text-anchor="middle" class="an-i" style="font-size:11px">USER</text><text x="60" y="208" text-anchor="middle" class="an-l">Người dùng</text><text x="60" y="222" text-anchor="middle" class="an-s">trình duyệt</text></g><g class="an an-dv"><rect x="148" y="58" width="44" height="44" rx="9"/><text x="170" y="84.5" text-anchor="middle" class="an-i" style="font-size:13px">AMP</text><text x="170" y="118" text-anchor="middle" class="an-l">Amplify Hosting</text><text x="170" y="132" text-anchor="middle" class="an-s">file Angular đã build</text></g><g class="an an-sec"><rect x="148" y="228" width="44" height="44" rx="9"/><text x="170" y="254.5" text-anchor="middle" class="an-i" style="font-size:13px">COG</text><text x="170" y="288" text-anchor="middle" class="an-l">Cognito</text><text x="170" y="302" text-anchor="middle" class="an-s">User Pool</text></g><g class="an an-nw"><rect x="308" y="148" width="44" height="44" rx="9"/><text x="330" y="174.5" text-anchor="middle" class="an-i" style="font-size:13px">API</text><text x="330" y="208" text-anchor="middle" class="an-l">API Gateway</text><text x="330" y="222" text-anchor="middle" class="an-s">REST API</text></g><g class="an an-cp"><rect x="448" y="148" width="44" height="44" rx="9"/><text x="470" y="174.5" text-anchor="middle" class="an-i" style="font-size:13px">λ</text><text x="470" y="208" text-anchor="middle" class="an-l">Lambda</text><text x="470" y="222" text-anchor="middle" class="an-s">Python 3.13</text></g><g class="an an-db"><rect x="618" y="148" width="44" height="44" rx="9"/><text x="640" y="174.5" text-anchor="middle" class="an-i" style="font-size:13px">PRX</text><text x="640" y="208" text-anchor="middle" class="an-l">RDS Proxy</text></g><g class="an an-db"><rect x="778" y="148" width="44" height="44" rx="9"/><text x="800" y="174.5" text-anchor="middle" class="an-i" style="font-size:13px">RDS</text><text x="800" y="208" text-anchor="middle" class="an-l">RDS</text><text x="800" y="222" text-anchor="middle" class="an-s">PostgreSQL</text></g><g class="an an-sec"><rect x="618" y="238" width="44" height="44" rx="9"/><text x="640" y="264.5" text-anchor="middle" class="an-i" style="font-size:13px">SM</text><text x="640" y="298" text-anchor="middle" class="an-l">Secrets Manager</text></g><g class="an an-mg"><rect x="448" y="248" width="44" height="44" rx="9"/><text x="470" y="274.5" text-anchor="middle" class="an-i" style="font-size:13px">CW</text><text x="470" y="308" text-anchor="middle" class="an-l">CloudWatch</text><text x="470" y="322" text-anchor="middle" class="an-s">log, metrics</text></g><g class="ae-lb"><rect x="68.2" y="71.0" width="67.6" height="17" rx="4"/><text x="102.0" y="83.5" text-anchor="middle">tải trang</text></g><g class="ae-lb"><rect x="68.2" y="241.0" width="67.6" height="17" rx="4"/><text x="102.0" y="253.5" text-anchor="middle">đăng nhập</text></g><g class="ae-lb"><rect x="154.8" y="161.0" width="80.4" height="17" rx="4"/><text x="195.0" y="173.5" text-anchor="middle">HTTPS + JWT</text></g><g class="ae-lb"><rect x="379.0" y="161.0" width="42.0" height="17" rx="4"/><text x="400.0" y="173.5" text-anchor="middle">event</text></g><g class="ae-lb"><rect x="540.4" y="161.0" width="29.2" height="17" rx="4"/><text x="555.0" y="173.5" text-anchor="middle">SQL</text></g></svg><figcaption>Kiến trúc điển hình: Angular trên Amplify Hosting, đăng nhập bằng Cognito, API Gateway kiểm token rồi gọi Lambda Python, Lambda nằm trong VPC để đọc ghi RDS</figcaption></figure>
+<table>
+<tr><th>Mảnh</th><th>Làm gì</th><th>Bạn sẽ đụng tới khi nào</th></tr>
+<tr><td><b>Angular</b></td><td>Giao diện chạy trên trình duyệt</td><td>Khi cần gọi API mới, gắn token, xử lý lỗi trả về</td></tr>
+<tr><td><b>Amplify</b></td><td>Bộ công cụ: dựng backend (Cognito, API, Lambda) bằng lệnh hoặc code, host trang Angular, thư viện JS để FE đăng nhập và gọi API</td><td>Khi thêm hàm, thêm API, deploy, đổi môi trường</td></tr>
+<tr><td><b>Cognito User Pool</b></td><td>Lưu tài khoản người dùng, xử lý đăng ký, đăng nhập, quên mật khẩu, cấp JWT</td><td>Khi cần biết "ai đang gọi API", phân quyền theo nhóm</td></tr>
+<tr><td><b>API Gateway</b></td><td>Cửa vào HTTPS của API. Định tuyến URL tới Lambda, kiểm token, CORS, giới hạn tốc độ</td><td>Khi thêm route, gặp lỗi 401 / 403 / 502 / CORS</td></tr>
+<tr><td><b>Lambda (Python)</b></td><td>Code nghiệp vụ của bạn. Nhận event, đọc ghi database, trả JSON</td><td>Gần như mọi task backend</td></tr>
+<tr><td><b>RDS</b></td><td>Database quan hệ có quản lý (PostgreSQL hoặc MySQL). AWS lo sao lưu, vá lỗi</td><td>Viết SQL, migration, gỡ lỗi chậm, kết nối từ máy để xem dữ liệu</td></tr>
+<tr><td><b>VPC</b></td><td>Mạng riêng chứa RDS. Lambda phải "vào" VPC mới nói chuyện được với RDS</td><td>Khi gặp lỗi timeout kết nối database</td></tr>
+<tr><td><b>Secrets Manager</b></td><td>Cất mật khẩu database, Lambda đọc lúc chạy</td><td>Khi cấu hình kết nối DB</td></tr>
+<tr><td><b>CloudWatch</b></td><td>Nơi chứa log, số đo, cảnh báo</td><td>Mỗi lần có lỗi</td></tr>
+</table>
+
+<h2 id="mot-request-di-qua-nhung-dau"><a href="#mot-request-di-qua-nhung-dau" class="anchor" aria-hidden="true">#</a>Một request đi qua những đâu</h2>
+<p>Ví dụ người dùng mở trang "Công việc của tôi". Đây là chuỗi sự việc thật sự diễn ra:</p>
+<figure class="dg"><svg viewBox="0 0 842.4000000000001 596" style="min-width:600px;max-width:842.4000000000001px" role="img" aria-label="Đường đi của một request có xác thực"><line x1="81.2" y1="66" x2="81.2" y2="586" class="lf"/><g class="nd fe"><rect x="20" y="10" width="122.4" height="54" rx="10"/><text x="81.2" y="42" class="tt" text-anchor="middle">Angular</text></g><line x1="251.2" y1="66" x2="251.2" y2="586" class="lf"/><g class="nd ext"><rect x="190" y="10" width="122.4" height="54" rx="10"/><text x="251.2" y="42" class="tt" text-anchor="middle">Cognito</text></g><line x1="421.2" y1="66" x2="421.2" y2="586" class="lf"/><g class="nd "><rect x="360" y="10" width="122.4" height="54" rx="10"/><text x="421.2" y="42" class="tt" text-anchor="middle">API Gateway</text></g><line x1="591.2" y1="66" x2="591.2" y2="586" class="lf"/><g class="nd go"><rect x="530" y="10" width="122.4" height="54" rx="10"/><text x="591.2" y="42" class="tt" text-anchor="middle">Lambda</text></g><line x1="761.2" y1="66" x2="761.2" y2="586" class="lf"/><g class="nd db"><rect x="700" y="10" width="122.4" height="54" rx="10"/><text x="761.2" y="42" class="tt" text-anchor="middle">RDS</text></g><line x1="81.2" y1="106" x2="247.2" y2="106" class="ln" marker-end="url(#ar)"/><text x="166.2" y="83" class="tl" text-anchor="middle">đăng nhập (email, mật</text><text x="166.2" y="99" class="tl" text-anchor="middle">khẩu)</text><line x1="251.2" y1="164" x2="85.2" y2="164" class="ln ds" marker-end="url(#ar)"/><text x="166.2" y="141" class="tl" text-anchor="middle">ID token, access</text><text x="166.2" y="157" class="tl" text-anchor="middle">token, refresh token</text><line x1="10" y1="212" x2="832.4000000000001" y2="212" class="dv"/><rect x="360.80000000000007" y="200" width="120.80000000000001" height="22" rx="11" class="dvb"/><text x="421.20000000000005" y="216" class="ts" text-anchor="middle">mỗi lần gọi API</text><line x1="81.2" y1="244" x2="417.2" y2="244" class="ln" marker-end="url(#ar)"/><text x="251.2" y="237" class="tl" text-anchor="middle">GET /tasks, Authorization: token</text><rect x="307.28" y="274" width="227.84000000000003" height="28" rx="6" class="nt"/><text x="421.2" y="292" class="tn" text-anchor="middle">kiểm chữ ký và hạn của token</text><line x1="421.2" y1="344" x2="587.2" y2="344" class="ln" marker-end="url(#ar)"/><text x="506.20000000000005" y="321" class="tl" text-anchor="middle">event (method, path,</text><text x="506.20000000000005" y="337" class="tl" text-anchor="middle">claims của user)</text><line x1="591.2" y1="402" x2="757.2" y2="402" class="ln" marker-end="url(#ar)"/><text x="676.2" y="379" class="tl" text-anchor="middle">SELECT ... WHERE</text><text x="676.2" y="395" class="tl" text-anchor="middle">owner_id = sub</text><line x1="761.2" y1="444" x2="595.2" y2="444" class="ln ds" marker-end="url(#ar)"/><text x="676.2" y="437" class="tl" text-anchor="middle">các dòng dữ liệu</text><line x1="591.2" y1="502" x2="425.2" y2="502" class="ln ds" marker-end="url(#ar)"/><text x="506.20000000000005" y="479" class="tl" text-anchor="middle">statusCode 200, body</text><text x="506.20000000000005" y="495" class="tl" text-anchor="middle">JSON</text><line x1="421.2" y1="544" x2="85.2" y2="544" class="ln ds" marker-end="url(#ar)"/><text x="251.2" y="537" class="tl" text-anchor="middle">HTTP 200 + JSON</text></svg><figcaption>Đường đi của một request có xác thực</figcaption></figure>
+<ol>
+<li><b>Đăng nhập một lần</b>: Angular (qua thư viện Amplify) gửi email và mật khẩu tới Cognito. Cognito trả về các token dạng JWT. Amplify tự lưu và tự làm mới token.</li>
+<li><b>Gọi API</b>: Angular gửi request kèm header <code>Authorization</code> chứa token.</li>
+<li><b>API Gateway kiểm token</b>: chữ ký có đúng của Cognito không, còn hạn không. Sai thì trả <code>401</code> ngay, Lambda không hề chạy.</li>
+<li><b>API Gateway gọi Lambda</b>: đóng gói toàn bộ request thành một <b>event</b> (dict trong Python) gồm method, path, query, body, header, và thông tin user lấy từ token.</li>
+<li><b>Lambda chạy code của bạn</b>: lấy id người dùng từ event, truy vấn RDS, trả về một dict có <code>statusCode</code>, <code>headers</code>, <code>body</code>.</li>
+<li><b>API Gateway trả HTTP response</b> cho Angular.</li>
+</ol>
+<p>Hàm Lambda tương ứng có thể ngắn như sau. Bạn sẽ hiểu từng dòng sau chặng 2.</p>
+<div class="code"><div class="code-h"><span>handler.py</span><button class="copy" type="button">Sao chép</button></div><pre><code><span class="k">import</span> json
+<span class="k">import</span> db  <span class="c"># module tự viết, mở kết nối RDS</span>
+
+<span class="k">def</span> <span class="f">handler</span>(event, context):
+    <span class="c"># API Gateway đã kiểm token, thông tin user nằm sẵn trong event</span>
+    user_id = event[<span class="s">&quot;requestContext&quot;</span>][<span class="s">&quot;authorizer&quot;</span>][<span class="s">&quot;claims&quot;</span>][<span class="s">&quot;sub&quot;</span>]
+    rows = db.<span class="f">query</span>(
+        <span class="s">&quot;SELECT id, title, done FROM tasks WHERE owner_id = %s ORDER BY id&quot;</span>,
+        (user_id,),
+    )
+    <span class="k">return</span> {
+        <span class="s">&quot;statusCode&quot;</span>: <span class="n">200</span>,
+        <span class="s">&quot;headers&quot;</span>: {<span class="s">&quot;Content-Type&quot;</span>: <span class="s">&quot;application/json&quot;</span>, <span class="s">&quot;Access-Control-Allow-Origin&quot;</span>: <span class="s">&quot;*&quot;</span>},
+        <span class="s">&quot;body&quot;</span>: json.<span class="f">dumps</span>(rows),
+    }</code></pre></div>
+
+<h2 id="loi-thuong-nam-o-dau"><a href="#loi-thuong-nam-o-dau" class="anchor" aria-hidden="true">#</a>Lỗi thường nằm ở đâu</h2>
+<p>Khi Angular báo lỗi khi gọi API, mã lỗi cho bạn biết ngay nên nhìn vào mảnh nào. Thuộc bảng này sẽ tiết kiệm cho bạn rất nhiều giờ.</p>
+<table>
+<tr><th>Triệu chứng</th><th>Thường do</th><th>Xem ở đâu</th></tr>
+<tr><td>Trình duyệt báo lỗi CORS</td><td>Thiếu header CORS trong response của Lambda, hoặc chưa bật CORS cho preflight OPTIONS, hoặc thật ra Lambda lỗi 5xx nên không có header</td><td>Tab Network của trình duyệt, log Lambda (bài 6)</td></tr>
+<tr><td><code>401 Unauthorized</code></td><td>Không gửi token, token hết hạn, gửi nhầm loại token</td><td>Header request, cấu hình authorizer (bài 14)</td></tr>
+<tr><td><code>403 Forbidden</code></td><td>Sai đường dẫn hoặc method (REST API trả 403 "Missing Authentication Token" khi route không tồn tại), thiếu quyền IAM, WAF chặn</td><td>Cấu hình route API Gateway</td></tr>
+<tr><td><code>502 Bad Gateway</code></td><td>Lambda bị lỗi (exception) hoặc trả về sai định dạng</td><td>CloudWatch Logs của Lambda</td></tr>
+<tr><td><code>504</code> hoặc chờ khoảng 29 giây</td><td>Lambda chạy quá lâu, hay gặp nhất là không kết nối được RDS (sai VPC / security group)</td><td>Log Lambda có dòng "Task timed out" (bài 9)</td></tr>
+<tr><td><code>500</code> do code của bạn trả về</td><td>Lỗi nghiệp vụ, lỗi SQL</td><td>Log Lambda</td></tr>
+</table>
+
+<h2 id="amplify-trong-du-an-nay-la-gi"><a href="#amplify-trong-du-an-nay-la-gi" class="anchor" aria-hidden="true">#</a>Amplify trong dự án này là gì</h2>
+<p>"Amplify" là tên chung của nhiều thứ, người mới hay bị rối:</p>
+<ul>
+<li><b>Amplify Hosting</b>: build và host Angular, mỗi nhánh Git một môi trường, có HTTPS và CDN.</li>
+<li><b>Amplify backend</b>: công cụ tạo Cognito, API, Lambda... Có <b>hai thế hệ</b> rất khác nhau:
+  <ul>
+  <li><b>Gen 1</b>: dùng lệnh <code>amplify add auth</code>, <code>amplify add function</code>, <code>amplify push</code>. Cấu hình nằm trong thư mục <code>amplify/backend/</code>. Hỗ trợ tạo hàm Lambda Python trực tiếp.</li>
+  <li><b>Gen 2</b>: viết backend bằng TypeScript trong thư mục <code>amplify/</code> (<code>backend.ts</code>, <code>auth/resource.ts</code>), dựa trên AWS CDK. Hàm Python được thêm qua CDK.</li>
+  </ul></li>
+<li><b>Amplify JS</b> (<code>aws-amplify</code>): thư viện frontend để Angular đăng nhập Cognito và gọi API.</li>
+</ul>
+<p>Bài 18 hướng dẫn cách nhận biết dự án của bạn dùng thế hệ nào và làm việc với cả hai. Bài 17 dạy AWS SAM, cách phổ biến khác để mô tả Lambda + API Gateway bằng code, nhiều dự án Amplify vẫn để phần API Lambda Python trong một stack SAM hoặc CDK riêng.</p>
+
+<h2 id="lo-trinh-nay-dan-ban-di-the-nao"><a href="#lo-trinh-nay-dan-ban-di-the-nao" class="anchor" aria-hidden="true">#</a>Lộ trình này dẫn bạn đi thế nào</h2>
+<table>
+<tr><th>Chặng</th><th>Học gì</th><th>Xong chặng bạn làm được</th></tr>
+<tr><td>0. Khởi động</td><td>Kiến trúc, tài khoản AWS, IAM, AWS CLI trên Windows</td><td>Gõ lệnh AWS từ PowerShell, hiểu quyền của mình</td></tr>
+<tr><td>1. Python</td><td>Python đủ để viết backend</td><td>Đọc và viết code Python của dự án</td></tr>
+<tr><td>2. Lambda và API</td><td>Lambda, API Gateway, tổ chức code, Powertools</td><td>Viết một API CRUD chạy trên Lambda</td></tr>
+<tr><td>3. RDS</td><td>Mạng, kết nối, SQL, kết nối từ Windows, migration</td><td>API đọc ghi RDS thật, xem dữ liệu bằng DBeaver</td></tr>
+<tr><td>4. Cognito và Angular</td><td>Token, authorizer, phân quyền, Angular gọi API</td><td>API có đăng nhập và phân quyền, FE gọi được</td></tr>
+<tr><td>5. Deploy, vận hành</td><td>Đóng gói, SAM, Amplify, test, CI/CD, giám sát, chi phí, bảo mật</td><td>Đưa code lên dev / prod an toàn, tự gỡ lỗi production</td></tr>
+<tr><td>6. Dự án thật</td><td>Một hệ thống trọn vẹn, cách vào dự án có sẵn</td><td>Tự tin nhận task trong dự án công ty</td></tr>
+</table>
+
+<h2 id="chuan-bi"><a href="#chuan-bi" class="anchor" aria-hidden="true">#</a>Chuẩn bị</h2>
+<ul>
+<li>Máy Windows 10 / 11 với quyền cài phần mềm.</li>
+<li>Một tài khoản AWS <b>cá nhân</b> để thực hành (bài 1 hướng dẫn cách giữ chi phí gần bằng 0).</li>
+<li>VS Code với extension <b>Python</b> (của Microsoft) và <b>AWS Toolkit</b>.</li>
+<li>Git, Node.js LTS (để chạy Angular và Amplify CLI), Python 3.13, Docker Desktop (cho <code>sam local</code> và Postgres chạy ở máy).</li>
+</ul>
+<div class="code"><div class="code-h"><span>PowerShell (Windows)</span><button class="copy" type="button">Sao chép</button></div><pre><code><span class="c"># Cài nhanh bằng winget (có sẵn trên Windows 10/11). Chạy PowerShell với quyền thường</span>
+<span class="k">winget</span> install -e --id Git.Git
+<span class="k">winget</span> install -e --id OpenJS.NodeJS.LTS
+<span class="k">winget</span> install -e --id Python.Python.<span class="n">3.13</span>
+<span class="k">winget</span> install -e --id Microsoft.VisualStudioCode
+<span class="k">winget</span> install -e --id Amazon.AWSCLI
+<span class="k">winget</span> install -e --id Amazon.SAM-CLI
+<span class="k">winget</span> install -e --id Docker.DockerDesktop</code></pre></div>
+<p>Đóng PowerShell, mở lại, rồi kiểm tra:</p>
+<div class="term sim" role="img" aria-label="Terminal — kết quả minh hoạ"><div class="term-h"><i></i><i></i><i></i><span>Terminal — kết quả minh hoạ</span><b class="term-sim">Mô phỏng</b></div><pre><span class="t-ps">PS C:\Users\ban&gt; </span><span class="t-c">git --version</span>
+git version 2.47.1.windows.1
+<span class="t-ps">PS C:\Users\ban&gt; </span><span class="t-c">node -v</span>
+v22.12.0
+<span class="t-ps">PS C:\Users\ban&gt; </span><span class="t-c">py --version</span>
+Python 3.13.1
+<span class="t-ps">PS C:\Users\ban&gt; </span><span class="t-c">aws --version</span>
+aws-cli/2.22.20 Python/3.12.6 Windows/11 exe/AMD64
+<span class="t-ps">PS C:\Users\ban&gt; </span><span class="t-c">sam --version</span>
+SAM CLI, version 1.132.0</pre></div>
+<aside class="warn"><p>Số phiên bản trên máy bạn sẽ khác (mới hơn), không sao. Quan trọng là lệnh chạy được. Nếu báo "is not recognized as the name of a cmdlet", hãy đóng hết cửa sổ PowerShell và VS Code rồi mở lại để PATH được cập nhật.</p></aside>
+
+<div class="quiz"><p class="qq"><b>Câu hỏi nhanh.</b> Angular gọi API nhận về lỗi 502 Bad Gateway. Nên nhìn vào đâu đầu tiên?</p><div class="qo"><button type="button" class="opt">Cấu hình CORS trong Angular</button><button type="button" class="opt">Cấu hình Cognito User Pool</button><button type="button" class="opt" data-ok>CloudWatch Logs của hàm Lambda</button><button type="button" class="opt">Bảng trong RDS</button></div><p class="why" hidden>502 từ API Gateway gần như luôn có nghĩa là Lambda đã ném exception hoặc trả về sai định dạng. Lý do chính xác nằm trong log của Lambda.</p></div>
+<div class="quiz"><p class="qq"><b>Câu hỏi nhanh.</b> Vì sao hàm Lambda trong dự án phải được gắn vào VPC?</p><div class="qo"><button type="button" class="opt">Vì Lambda không chạy được nếu thiếu VPC</button><button type="button" class="opt" data-ok>Vì RDS nằm trong private subnet của VPC, Lambda phải vào cùng mạng mới kết nối được</button><button type="button" class="opt">Vì Cognito yêu cầu</button><button type="button" class="opt">Để Lambda chạy nhanh hơn</button></div><p class="why" hidden>Mặc định Lambda chạy trong mạng do AWS quản lý, có Internet nhưng không thấy tài nguyên private trong VPC của bạn. RDS đặt ở private subnet nên Lambda phải được cấu hình vào VPC đó.</p></div>
+
+<details class="ex"><summary>Vẽ lại kiến trúc dự án của bạn</summary>
+<p>Mở dự án ở công ty (hoặc hỏi một đồng đội) và trả lời trên giấy:</p>
+<ol>
+<li>Dự án chạy ở region nào? Có mấy môi trường (dev, staging, prod)?</li>
+<li>Amplify Gen 1 hay Gen 2? (Gen 1 có thư mục <code>amplify/backend/</code>, Gen 2 có file <code>amplify/backend.ts</code>.)</li>
+<li>Có bao nhiêu hàm Lambda? Mỗi hàm phục vụ những đường dẫn API nào?</li>
+<li>RDS là PostgreSQL hay MySQL? Có dùng RDS Proxy không?</li>
+<li>API Gateway kiểm token bằng Cognito authorizer hay IAM?</li>
+</ol>
+<details class="sol"><summary>Gợi ý tìm câu trả lời</summary>
+<ul>
+<li>Region: file <code>amplify/team-provider-info.json</code> (Gen 1), <code>amplify_outputs.json</code> (Gen 2), hoặc góc trên bên phải AWS Console.</li>
+<li>Danh sách Lambda: thư mục <code>amplify/backend/function/</code> (Gen 1), hoặc Console, mục Lambda, lọc theo tên dự án.</li>
+<li>Loại database: Console, mục RDS, cột Engine.</li>
+<li>Kiểu authorizer: Console, API Gateway, chọn API, mục Authorizers.</li>
+</ul>
+<p>Giữ tờ giấy này. Mỗi chặng học xong, bạn sẽ hiểu thêm một ô trên đó.</p>
+</details>
+</details>
+</div>
+  <div class="done-box"><button class="done-btn" type="button" data-slug="lo-trinh">Đánh dấu đã học xong bài này</button></div>
+  <nav class="pn"><span></span><a class="next" href="aws-nen-tang.html"><small>Bài tiếp theo</small>Tài khoản AWS, IAM và AWS CLI trên Windows</a></nav>
+</article></main>
+  <nav class="toc" aria-label="Trong bài này"><div class="toc-h">Trong bài này</div><a href="#serverless-la-gi-noi-cho-dung">Serverless là gì, nói cho đúng</a><a href="#kien-truc-du-an-cua-ban">Kiến trúc dự án của bạn</a><a href="#mot-request-di-qua-nhung-dau">Một request đi qua những đâu</a><a href="#loi-thuong-nam-o-dau">Lỗi thường nằm ở đâu</a><a href="#amplify-trong-du-an-nay-la-gi">Amplify trong dự án này là gì</a><a href="#lo-trinh-nay-dan-ban-di-the-nao">Lộ trình này dẫn bạn đi thế nào</a><a href="#chuan-bi">Chuẩn bị</a></nav>
+</div>
+</body>
+</html>

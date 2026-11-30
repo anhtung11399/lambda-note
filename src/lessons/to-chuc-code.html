@@ -1,0 +1,477 @@
+<h2>Một hàm mỗi route, hay một hàm cho cả API?</h2>
+<p>Câu hỏi đầu tiên khi thiết kế API Lambda. Cả hai cách đều phổ biến trong dự án thật.</p>
+<table>
+<tr><th></th><th>Một hàm mỗi route</th><th>Một hàm cho một nhóm / cả API ("Lambdalith")</th></tr>
+<tr><td>Ví dụ</td><td><code>listTasks</code>, <code>createTask</code>, <code>getTask</code>... mỗi cái một Lambda</td><td>Hàm <code>tasks-api</code> xử lý mọi route <code>/tasks/*</code> bằng router bên trong</td></tr>
+<tr><td>Quyền IAM</td><td>Chi tiết từng hàm (hàm chỉ đọc không có quyền ghi)</td><td>Chung cho cả nhóm</td></tr>
+<tr><td>Cold start</td><td>Nhiều hàm, mỗi hàm ít được gọi hơn nên cold start nhiều hơn</td><td>Ít hàm, môi trường được dùng lại nhiều nên ấm hơn</td></tr>
+<tr><td>Deploy, cấu hình</td><td>Nhiều tài nguyên, template dài</td><td>Gọn</td></tr>
+<tr><td>Dùng chung code</td><td>Phải dùng layer hoặc copy thư mục chung</td><td>Tự nhiên</td></tr>
+<tr><td>Amplify Gen 1</td><td>Mỗi lần <code>amplify add function</code></td><td>Mặc định: một path <code>/tasks</code> và <code>/tasks/{proxy+}</code> trỏ vào một hàm</td></tr>
+</table>
+<p>Lựa chọn hợp lý cho đa số dự án: <b>một hàm cho mỗi nhóm tài nguyên</b> (<code>tasks</code>, <code>projects</code>, <code>users</code>), bên trong có router. Đó cũng là kiểu Amplify Gen 1 tạo ra khi bạn <code>amplify add api</code> với đường dẫn <code>/tasks</code>.</p>
+<aside class="tip"><p>Route dạng <code>/tasks/{proxy+}</code> nghĩa là "mọi đường dẫn bắt đầu bằng /tasks/", và method <code>ANY</code> nghĩa là mọi method. Khi đó <code>event["resource"]</code> là <code>/tasks/{proxy+}</code>, phần còn lại nằm ở <code>pathParameters.proxy</code>. Router trong hàm phải tự khớp đường dẫn dựa trên <code>event["path"]</code>.</p></aside>
+
+<h2>Cấu trúc thư mục</h2>
+<pre lang="text" file="cấu trúc dự án">
+tasks-api/
+├── src/
+│   ├── app.py                   # handler: nhận event, gọi router, bắt lỗi chung
+│   ├── core/
+│   │   ├── http.py              # Request, response(), đọc event v1 / v2
+│   │   ├── router.py            # khớp method + path tới hàm xử lý
+│   │   ├── errors.py            # AppError, NotFound, Forbidden, ValidationFailed
+│   │   └── auth.py              # lấy user hiện tại từ claims
+│   ├── routes/
+│   │   └── tasks.py             # các hàm xử lý route /tasks
+│   ├── services/
+│   │   └── task_service.py      # nghiệp vụ: quy tắc, kiểm quyền
+│   ├── repositories/
+│   │   └── task_repo.py         # SQL, không có nghiệp vụ
+│   └── schemas/
+│       └── task.py              # model pydantic cho input / output
+├── tests/
+│   ├── events/                  # event mẫu JSON
+│   └── test_tasks.py
+├── requirements.txt
+└── template.yaml                # SAM (bài 17)
+</pre>
+<fig type="stack" caption="Mỗi tầng chỉ biết tầng ngay dưới nó">
+[fe] app.py / handler :: Đọc event, gọi router, đổi exception thành HTTP response
+[go] routes / tasks.py :: Lấy tham số, kiểm tra input bằng pydantic, gọi service
+[go] services :: Nghiệp vụ và kiểm quyền: ai được làm gì
+[db] repositories :: Chỉ SQL: lấy, thêm, sửa, xoá
+</fig>
+<aside class="fe"><p>Giống Angular: component (route) chỉ nhận input và hiển thị, service chứa logic, còn HttpClient (repository) lo nói chuyện với bên ngoài. Tách như vậy thì test service không cần database thật, đổi database không phải sửa nghiệp vụ.</p></aside>
+
+<h2>Tầng core: dùng chung cho mọi route</h2>
+<pre lang="py" file="src/core/errors.py">
+class AppError(Exception):
+    status = 400
+    code = "BAD_REQUEST"
+
+    def __init__(self, message: str, details=None):
+        super().__init__(message)
+        self.message = message
+        self.details = details
+
+
+class ValidationFailed(AppError):
+    status = 422
+    code = "VALIDATION_FAILED"
+
+
+class Unauthorized(AppError):
+    status = 401
+    code = "UNAUTHORIZED"
+
+
+class Forbidden(AppError):
+    status = 403
+    code = "FORBIDDEN"
+
+
+class NotFound(AppError):
+    status = 404
+    code = "NOT_FOUND"
+
+
+class Conflict(AppError):
+    status = 409
+    code = "CONFLICT"
+
+
+class InternalError(AppError):
+    status = 500
+    code = "INTERNAL"
+</pre>
+<pre lang="py" file="src/core/http.py">
+import base64
+import json
+import os
+from dataclasses import dataclass, field
+from typing import Any
+
+from core.errors import AppError
+from utils.jsonx import dumps   # hàm dumps hiểu Decimal / datetime ở bài 03
+
+ALLOW_ORIGIN = os.environ.get("ALLOW_ORIGIN", "*")
+
+
+@dataclass
+class Request:
+    method: str
+    path: str
+    headers: dict[str, str]
+    query: dict[str, str]
+    body_raw: str
+    claims: dict[str, Any]
+    path_params: dict[str, str] = field(default_factory=dict)   # router điền vào
+    request_id: str = ""
+
+    @classmethod
+    def from_event(cls, event: dict) -> "Request":
+        ctx = event.get("requestContext") or {}
+        if event.get("version") == "2.0":                       # HTTP API
+            method = ctx["http"]["method"]
+            path = event.get("rawPath", "/")
+            claims = ((ctx.get("authorizer") or {}).get("jwt") or {}).get("claims") or {}
+        else:                                                   # REST API
+            method = event.get("httpMethod", "GET")
+            path = event.get("path", "/")
+            claims = (ctx.get("authorizer") or {}).get("claims") or {}
+        body = event.get("body") or ""
+        if event.get("isBase64Encoded") and body:
+            body = base64.b64decode(body).decode("utf-8")
+        headers = {k.lower(): v for k, v in (event.get("headers") or {}).items()}
+        return cls(method, path.rstrip("/") or "/", headers, event.get("queryStringParameters") or {},
+                   body, claims, request_id=ctx.get("requestId", ""))
+
+    def json(self) -> dict:
+        if not self.body_raw:
+            return {}
+        try:
+            data = json.loads(self.body_raw)
+        except json.JSONDecodeError:
+            raise AppError("Body không phải JSON hợp lệ")
+        if not isinstance(data, dict):
+            raise AppError("Body phải là một object JSON")
+        return data
+
+
+def response(status: int, body: Any = None, headers: dict | None = None) -> dict:
+    h = {
+        "Content-Type": "application/json",
+        "Access-Control-Allow-Origin": ALLOW_ORIGIN,
+        "Access-Control-Allow-Headers": "Content-Type,Authorization",
+        "Access-Control-Allow-Methods": "GET,POST,PUT,PATCH,DELETE,OPTIONS",
+        **(headers or {}),
+    }
+    return {"statusCode": status, "headers": h, "body": "" if body is None else dumps(body)}
+
+
+def error_response(e: AppError, request_id: str) -> dict:
+    payload = {"error": {"code": e.code, "message": e.message, "requestId": request_id}}
+    if e.details:
+        payload["error"]["details"] = e.details
+    return response(e.status, payload)
+</pre>
+<pre lang="py" file="src/core/router.py">
+import re
+from typing import Callable
+
+from core.errors import AppError, NotFound
+from core.http import Request
+
+Handler = Callable[[Request], tuple[int, object]]
+
+
+class Router:
+    def __init__(self):
+        self._routes: list[tuple[str, re.Pattern, Handler]] = []
+
+    def route(self, method: str, pattern: str):
+        # "/tasks/{id}" -> ^/tasks/(?P<id>[^/]+)$
+        regex = re.compile("^" + re.sub(r"\{(\w+)\}", r"(?P<\1>[^/]+)", pattern) + "$")
+
+        def register(fn: Handler) -> Handler:
+            self._routes.append((method.upper(), regex, fn))
+            return fn
+        return register
+
+    def get(self, p): return self.route("GET", p)
+    def post(self, p): return self.route("POST", p)
+    def patch(self, p): return self.route("PATCH", p)
+    def delete(self, p): return self.route("DELETE", p)
+
+    def dispatch(self, req: Request):
+        path_matched = False
+        for method, regex, fn in self._routes:
+            m = regex.match(req.path)
+            if not m:
+                continue
+            path_matched = True
+            if method == req.method:
+                req.path_params = m.groupdict()
+                return fn(req)
+        if path_matched:
+            e = AppError(f"Method {req.method} không được hỗ trợ")
+            e.status, e.code = 405, "METHOD_NOT_ALLOWED"
+            raise e
+        raise NotFound(f"Không có route {req.method} {req.path}")
+</pre>
+<pre lang="py" file="src/core/auth.py">
+from dataclasses import dataclass
+
+from core.errors import Unauthorized
+from core.http import Request
+
+
+@dataclass(frozen=True)
+class CurrentUser:
+    sub: str
+    email: str | None
+    groups: frozenset[str]
+
+    def is_in(self, group: str) -> bool:
+        return group in self.groups
+
+
+def _parse_groups(raw) -> frozenset[str]:
+    # REST API: "admin,manager" ; HTTP API: "[admin manager]" ; đôi khi là list
+    if not raw:
+        return frozenset()
+    if isinstance(raw, list):
+        return frozenset(raw)
+    return frozenset(g for g in raw.strip("[]").replace(",", " ").split() if g)
+
+
+def current_user(req: Request) -> CurrentUser:
+    sub = req.claims.get("sub")
+    if not sub:
+        raise Unauthorized("Chưa đăng nhập")
+    return CurrentUser(sub, req.claims.get("email"), _parse_groups(req.claims.get("cognito:groups")))
+</pre>
+
+<h2>Schema, repository, service, route</h2>
+<pre lang="py" file="src/schemas/task.py">
+from datetime import date
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict, Field
+
+Status = Literal["todo", "doing", "done"]
+
+
+class TaskCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)   # từ chối trường lạ
+    title: str = Field(min_length=1, max_length=200)
+    description: str | None = Field(default=None, max_length=5000)
+    due_date: date | None = None
+
+
+class TaskUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    title: str | None = Field(default=None, min_length=1, max_length=200)
+    description: str | None = Field(default=None, max_length=5000)
+    status: Status | None = None
+    due_date: date | None = None
+
+
+class ListQuery(BaseModel):
+    status: Status | None = None
+    limit: int = Field(default=20, ge=1, le=100)
+    offset: int = Field(default=0, ge=0)
+</pre>
+<pre lang="py" file="src/repositories/task_repo.py">
+from typing import Protocol
+
+
+class TaskRepo(Protocol):
+    """Hợp đồng của repository. Bài 10 viết bản PostgreSQL, test dùng bản trong bộ nhớ."""
+
+    def list_by_owner(self, owner_id: str, status: str | None, limit: int, offset: int) -> list[dict]: ...
+    def get(self, task_id: int) -> dict | None: ...
+    def insert(self, owner_id: str, data: dict) -> dict: ...
+    def update(self, task_id: int, data: dict) -> dict: ...
+    def delete(self, task_id: int) -> None: ...
+
+
+class MemoryTaskRepo:
+    def __init__(self):
+        self.rows: dict[int, dict] = {}
+        self.next_id = 1
+
+    def list_by_owner(self, owner_id, status, limit, offset):
+        rows = [r for r in self.rows.values() if r["owner_id"] == owner_id and (status is None or r["status"] == status)]
+        return sorted(rows, key=lambda r: r["id"])[offset:offset + limit]
+
+    def get(self, task_id):
+        return self.rows.get(task_id)
+
+    def insert(self, owner_id, data):
+        row = {"id": self.next_id, "owner_id": owner_id, "status": "todo", "description": None, "due_date": None, **data}
+        self.rows[self.next_id] = row
+        self.next_id += 1
+        return row
+
+    def update(self, task_id, data):
+        self.rows[task_id].update(data)
+        return self.rows[task_id]
+
+    def delete(self, task_id):
+        self.rows.pop(task_id, None)
+</pre>
+<pre lang="py" file="src/services/task_service.py">
+from core.auth import CurrentUser
+from core.errors import Forbidden, NotFound
+from repositories.task_repo import TaskRepo
+from schemas.task import ListQuery, TaskCreate, TaskUpdate
+
+
+class TaskService:
+    def __init__(self, repo: TaskRepo):
+        self.repo = repo
+
+    def _get_owned(self, user: CurrentUser, task_id: int) -> dict:
+        task = self.repo.get(task_id)
+        if task is None:
+            raise NotFound(f"Không có công việc {task_id}")
+        if task["owner_id"] != user.sub and not user.is_in("admin"):
+            # Trả 404 thay vì 403 cũng là lựa chọn phổ biến: không cho biết id đó có tồn tại
+            raise Forbidden("Bạn không có quyền với công việc này")
+        return task
+
+    def list(self, user: CurrentUser, q: ListQuery) -> list[dict]:
+        return self.repo.list_by_owner(user.sub, q.status, q.limit, q.offset)
+
+    def get(self, user: CurrentUser, task_id: int) -> dict:
+        return self._get_owned(user, task_id)
+
+    def create(self, user: CurrentUser, data: TaskCreate) -> dict:
+        return self.repo.insert(user.sub, data.model_dump())
+
+    def update(self, user: CurrentUser, task_id: int, data: TaskUpdate) -> dict:
+        self._get_owned(user, task_id)
+        changes = data.model_dump(exclude_unset=True)     # chỉ những trường client gửi lên
+        return self.repo.update(task_id, changes) if changes else self.repo.get(task_id)
+
+    def delete(self, user: CurrentUser, task_id: int) -> None:
+        self._get_owned(user, task_id)
+        self.repo.delete(task_id)
+</pre>
+<pre lang="py" file="src/routes/tasks.py">
+from pydantic import ValidationError
+
+from core.auth import current_user
+from core.errors import AppError, ValidationFailed
+from core.http import Request
+from core.router import Router
+from schemas.task import ListQuery, TaskCreate, TaskUpdate
+from services.task_service import TaskService
+
+router = Router()
+service: TaskService  # app.py gán khi khởi động
+
+
+def parse(model, data):
+    try:
+        return model.model_validate(data)
+    except ValidationError as e:
+        details = [{"field": ".".join(map(str, err["loc"])), "message": err["msg"]} for err in e.errors()]
+        raise ValidationFailed("Dữ liệu không hợp lệ", details)
+
+
+def task_id(req: Request) -> int:
+    try:
+        return int(req.path_params["id"])
+    except ValueError:
+        raise AppError("id phải là số nguyên")
+
+
+@router.get("/tasks")
+def list_tasks(req: Request):
+    q = parse(ListQuery, req.query)
+    return 200, {"items": service.list(current_user(req), q), "limit": q.limit, "offset": q.offset}
+
+
+@router.post("/tasks")
+def create_task(req: Request):
+    return 201, service.create(current_user(req), parse(TaskCreate, req.json()))
+
+
+@router.get("/tasks/{id}")
+def get_task(req: Request):
+    return 200, service.get(current_user(req), task_id(req))
+
+
+@router.patch("/tasks/{id}")
+def update_task(req: Request):
+    return 200, service.update(current_user(req), task_id(req), parse(TaskUpdate, req.json()))
+
+
+@router.delete("/tasks/{id}")
+def delete_task(req: Request):
+    service.delete(current_user(req), task_id(req))
+    return 204, None
+</pre>
+
+<h2>Handler: chỗ duy nhất đổi exception thành response</h2>
+<pre lang="py" file="src/app.py">
+import logging
+import os
+
+from core.errors import AppError, InternalError
+from core.http import Request, error_response, response
+from repositories.task_repo import MemoryTaskRepo
+from routes import tasks
+from services.task_service import TaskService
+
+logger = logging.getLogger()
+logger.setLevel(os.environ.get("LOG_LEVEL", "INFO"))
+
+# Khởi tạo một lần mỗi môi trường. Bài 10 thay MemoryTaskRepo bằng PgTaskRepo
+tasks.service = TaskService(MemoryTaskRepo())
+router = tasks.router            # nhiều nhóm route thì dùng router.include(...) hoặc mỗi nhóm một hàm Lambda
+
+
+def handler(event, context):
+    req = Request.from_event(event)
+    if req.method == "OPTIONS":                       # preflight nếu được chuyển vào Lambda
+        return response(204)
+    try:
+        status, body = router.dispatch(req)
+        return response(status, body)
+    except AppError as e:
+        logger.info("Lỗi nghiệp vụ %s: %s", e.code, e.message)
+        return error_response(e, req.request_id)
+    except Exception:
+        logger.exception("Lỗi không mong đợi khi xử lý %s %s", req.method, req.path)
+        return error_response(InternalError("Lỗi hệ thống, vui lòng thử lại"), req.request_id)
+</pre>
+<p>Kết quả khi gửi dữ liệu sai: Angular nhận một cấu trúc lỗi thống nhất, dễ hiển thị lên form.</p>
+<pre lang="out" sim="1">
+PS C:\code> curl.exe -s -X POST "$API/tasks" -H "Authorization: $TOKEN" -H "Content-Type: application/json" -d '{\"title\": \"\", \"priority\": 1}'
+{"error": {"code": "VALIDATION_FAILED", "message": "Dữ liệu không hợp lệ", "requestId": "a1b2...", "details": [{"field": "title", "message": "String should have at least 1 character"}, {"field": "priority", "message": "Extra inputs are not permitted"}]}}
+</pre>
+<aside class="prod"><p>Lỗi 5xx không bao giờ trả chi tiết exception (stack trace, câu SQL) cho client. Client chỉ nhận thông báo chung kèm <code>requestId</code>. Người dùng báo lỗi kèm requestId, bạn tìm trong CloudWatch ra ngay stack trace (bài {{n:giam-sat}}).</p></aside>
+<aside class="tip"><p>Đoạn router tự viết ở trên để bạn hiểu cơ chế. Trong dự án thật, dùng <b>Powertools Event Handler</b> (bài tiếp theo) làm đúng việc này, được kiểm thử kỹ và có thêm validation, CORS, OpenAPI. Nếu dự án của bạn đã có router tự viết kiểu này, giờ bạn đọc hiểu được nó.</p></aside>
+
+<h2>Thứ tự import và sys.path</h2>
+<p>Code nằm trong <code>src/</code>, khi deploy thì nội dung của <code>src/</code> được đặt ở gốc gói zip (SAM: <code>CodeUri: src/</code>). Vì thế import viết <code>from core.http import ...</code>, không viết <code>from src.core.http</code>. Khi chạy test ở máy, cần cho Python biết <code>src</code> là gốc:</p>
+<pre lang="ini" file="pyproject.toml (đoạn cho pytest)">
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]
+</pre>
+
+<quiz q="Service phát hiện task không thuộc user hiện tại. Nó nên làm gì?">
+- Trả về dict {'statusCode': 403, ...}
++ raise Forbidden(...) và để handler đổi thành response 403
+- In ra log rồi trả None
+- Gọi trực tiếp API Gateway để trả lỗi
+? Service không biết gì về HTTP. Nó ném exception nghiệp vụ, tầng handler là chỗ duy nhất đổi exception thành HTTP response. Nhờ vậy service dùng lại được cho SQS, test, script.
+</quiz>
+<quiz q="Vì sao dùng data.model_dump(exclude_unset=True) khi cập nhật?">
++ Để chỉ cập nhật những trường client thật sự gửi lên, không ghi đè trường khác thành None
+- Để pydantic chạy nhanh hơn
+- Vì model_dump mặc định bỏ mọi giá trị None
+- Để tránh SQL injection
+? PATCH chỉ sửa một phần. Nếu dùng model_dump() thường, trường không gửi sẽ có giá trị mặc định None và ghi đè dữ liệu cũ.
+</quiz>
+
+<details class="ex"><summary>Thêm tài nguyên comments</summary>
+<p>Thêm <code>GET /tasks/{id}/comments</code> và <code>POST /tasks/{id}/comments</code> theo đúng cấu trúc tầng: schema <code>CommentCreate</code> (nội dung 1 đến 2000 ký tự), repository trong bộ nhớ, service kiểm tra người dùng có quyền với task trước khi đọc / thêm comment, route mới. Viết một event mẫu JSON và gọi thử handler bằng <code>python -c</code>.</p>
+<details class="sol"><summary>Gợi ý</summary>
+<ul>
+<li>Service comment cần dùng lại <code>TaskService._get_owned</code>: truyền <code>TaskService</code> vào constructor của <code>CommentService</code>, hoặc đưa hàm kiểm quyền ra một module chung.</li>
+<li>Route: <code>@router.get("/tasks/{id}/comments")</code>. Regex của router đã hỗ trợ nhiều đoạn đường dẫn.</li>
+<li>Chạy thử ở máy:</li>
+</ul>
+<pre lang="ps">
+cd src
+python -c "import json, app; e = json.load(open('../tests/events/list_comments.json')); print(app.handler(e, None))"
+</pre>
+<p>Event mẫu cần có <code>httpMethod</code>, <code>path</code>, <code>requestContext.authorizer.claims.sub</code>.</p>
+</details>
+</details>

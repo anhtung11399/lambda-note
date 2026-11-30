@@ -1,0 +1,195 @@
+<h2>Serverless là gì, nói cho đúng</h2>
+<p>"Serverless" không có nghĩa là không có server. Server vẫn có, nhưng <b>AWS lo phần server</b>: cài hệ điều hành, vá lỗi bảo mật, tăng giảm số máy khi lượng người dùng thay đổi. Bạn chỉ viết <b>hàm</b> xử lý từng request và trả tiền theo số lần hàm chạy.</p>
+<table>
+<tr><th></th><th>Server truyền thống (EC2, VPS, container)</th><th>Serverless (Lambda)</th></tr>
+<tr><td>Bạn viết gì</td><td>Cả chương trình server: mở cổng, nhận request, định tuyến, chạy liên tục</td><td>Một hàm <code>handler(event, context)</code>, nhận một sự kiện, trả kết quả</td></tr>
+<tr><td>Ai chạy server</td><td>Bạn (hoặc đội vận hành)</td><td>AWS</td></tr>
+<tr><td>Khi không ai dùng</td><td>Vẫn chạy, vẫn tốn tiền</td><td>Không chạy, gần như không tốn tiền</td></tr>
+<tr><td>Khi đông người dùng</td><td>Phải tự thêm máy, cấu hình load balancer</td><td>AWS tự chạy thêm nhiều bản sao của hàm</td></tr>
+<tr><td>Trạng thái trong bộ nhớ</td><td>Giữ được lâu (cache, session trong RAM)</td><td>Không tin được: mỗi bản sao có thể bị tắt bất cứ lúc nào</td></tr>
+<tr><td>Thời gian chạy tối đa</td><td>Không giới hạn</td><td>15 phút mỗi lần gọi (qua API Gateway thì khoảng 29 giây)</td></tr>
+</table>
+<aside class="fe"><p>Nếu bạn từng viết Angular: một hàm Lambda giống một <b>pure function</b> được gọi mỗi khi có request. Bạn không quản lý vòng đời của "ứng dụng", chỉ viết logic xử lý một sự kiện. Phần "chạy ở đâu, chạy mấy bản" do nền tảng lo, giống như bạn không tự quản lý thread của trình duyệt.</p></aside>
+
+<h2>Kiến trúc dự án của bạn</h2>
+<p>Dự án dùng bộ dịch vụ rất phổ biến của AWS cho ứng dụng web. Hãy nhìn tổng thể trước, rồi đi vào từng mảnh.</p>
+<arch w="920" h="330" caption="Kiến trúc điển hình: Angular trên Amplify Hosting, đăng nhập bằng Cognito, API Gateway kiểm token rồi gọi Lambda Python, Lambda nằm trong VPC để đọc ghi RDS">
+group 10 10 900 310 cloud "AWS Cloud (một region, ví dụ ap-southeast-1 Singapore)"
+group 540 40 360 270 vpc "VPC"
+group 560 70 330 220 private "Private subnet (không ra Internet trực tiếp)"
+node user 60 170 user "Người dùng" "trình duyệt"
+node host 170 80 amplify "Amplify Hosting" "file Angular đã build"
+node cog 170 250 cognito "Cognito" "User Pool"
+node api 330 170 apigw "API Gateway" "REST API"
+node fn 470 170 lambda "Lambda" "Python 3.13"
+node prx 640 170 proxy "RDS Proxy"
+node db 800 170 rds "RDS" "PostgreSQL"
+node sm 640 260 secrets "Secrets Manager"
+node cw 470 270 cloudwatch "CloudWatch" "log, metrics"
+edge user host "tải trang" route=vh
+edge user cog "đăng nhập" route=vh
+edge user api "HTTPS + JWT"
+edge api fn "event"
+edge fn prx "SQL"
+edge prx db ""
+edge prx sm "" route=v dash
+edge fn cw "" route=v dash
+</arch>
+<table>
+<tr><th>Mảnh</th><th>Làm gì</th><th>Bạn sẽ đụng tới khi nào</th></tr>
+<tr><td><b>Angular</b></td><td>Giao diện chạy trên trình duyệt</td><td>Khi cần gọi API mới, gắn token, xử lý lỗi trả về</td></tr>
+<tr><td><b>Amplify</b></td><td>Bộ công cụ: dựng backend (Cognito, API, Lambda) bằng lệnh hoặc code, host trang Angular, thư viện JS để FE đăng nhập và gọi API</td><td>Khi thêm hàm, thêm API, deploy, đổi môi trường</td></tr>
+<tr><td><b>Cognito User Pool</b></td><td>Lưu tài khoản người dùng, xử lý đăng ký, đăng nhập, quên mật khẩu, cấp JWT</td><td>Khi cần biết "ai đang gọi API", phân quyền theo nhóm</td></tr>
+<tr><td><b>API Gateway</b></td><td>Cửa vào HTTPS của API. Định tuyến URL tới Lambda, kiểm token, CORS, giới hạn tốc độ</td><td>Khi thêm route, gặp lỗi 401 / 403 / 502 / CORS</td></tr>
+<tr><td><b>Lambda (Python)</b></td><td>Code nghiệp vụ của bạn. Nhận event, đọc ghi database, trả JSON</td><td>Gần như mọi task backend</td></tr>
+<tr><td><b>RDS</b></td><td>Database quan hệ có quản lý (PostgreSQL hoặc MySQL). AWS lo sao lưu, vá lỗi</td><td>Viết SQL, migration, gỡ lỗi chậm, kết nối từ máy để xem dữ liệu</td></tr>
+<tr><td><b>VPC</b></td><td>Mạng riêng chứa RDS. Lambda phải "vào" VPC mới nói chuyện được với RDS</td><td>Khi gặp lỗi timeout kết nối database</td></tr>
+<tr><td><b>Secrets Manager</b></td><td>Cất mật khẩu database, Lambda đọc lúc chạy</td><td>Khi cấu hình kết nối DB</td></tr>
+<tr><td><b>CloudWatch</b></td><td>Nơi chứa log, số đo, cảnh báo</td><td>Mỗi lần có lỗi</td></tr>
+</table>
+
+<h2>Một request đi qua những đâu</h2>
+<p>Ví dụ người dùng mở trang "Công việc của tôi". Đây là chuỗi sự việc thật sự diễn ra:</p>
+<fig type="seq" caption="Đường đi của một request có xác thực">
+actors: [fe] Angular, [ext] Cognito, API Gateway, [go] Lambda, [db] RDS
+Angular -> Cognito: đăng nhập (email, mật khẩu)
+Cognito --> Angular: ID token, access token, refresh token
+== mỗi lần gọi API ==
+Angular -> API Gateway: GET /tasks, Authorization: token
+note API Gateway: kiểm chữ ký và hạn của token
+API Gateway -> Lambda: event (method, path, claims của user)
+Lambda -> RDS: SELECT ... WHERE owner_id = sub
+RDS --> Lambda: các dòng dữ liệu
+Lambda --> API Gateway: statusCode 200, body JSON
+API Gateway --> Angular: HTTP 200 + JSON
+</fig>
+<ol>
+<li><b>Đăng nhập một lần</b>: Angular (qua thư viện Amplify) gửi email và mật khẩu tới Cognito. Cognito trả về các token dạng JWT. Amplify tự lưu và tự làm mới token.</li>
+<li><b>Gọi API</b>: Angular gửi request kèm header <code>Authorization</code> chứa token.</li>
+<li><b>API Gateway kiểm token</b>: chữ ký có đúng của Cognito không, còn hạn không. Sai thì trả <code>401</code> ngay, Lambda không hề chạy.</li>
+<li><b>API Gateway gọi Lambda</b>: đóng gói toàn bộ request thành một <b>event</b> (dict trong Python) gồm method, path, query, body, header, và thông tin user lấy từ token.</li>
+<li><b>Lambda chạy code của bạn</b>: lấy id người dùng từ event, truy vấn RDS, trả về một dict có <code>statusCode</code>, <code>headers</code>, <code>body</code>.</li>
+<li><b>API Gateway trả HTTP response</b> cho Angular.</li>
+</ol>
+<p>Hàm Lambda tương ứng có thể ngắn như sau. Bạn sẽ hiểu từng dòng sau chặng 2.</p>
+<pre lang="py" file="handler.py">
+import json
+import db  # module tự viết, mở kết nối RDS
+
+def handler(event, context):
+    # API Gateway đã kiểm token, thông tin user nằm sẵn trong event
+    user_id = event["requestContext"]["authorizer"]["claims"]["sub"]
+    rows = db.query(
+        "SELECT id, title, done FROM tasks WHERE owner_id = %s ORDER BY id",
+        (user_id,),
+    )
+    return {
+        "statusCode": 200,
+        "headers": {"Content-Type": "application/json", "Access-Control-Allow-Origin": "*"},
+        "body": json.dumps(rows),
+    }
+</pre>
+
+<h2>Lỗi thường nằm ở đâu</h2>
+<p>Khi Angular báo lỗi khi gọi API, mã lỗi cho bạn biết ngay nên nhìn vào mảnh nào. Thuộc bảng này sẽ tiết kiệm cho bạn rất nhiều giờ.</p>
+<table>
+<tr><th>Triệu chứng</th><th>Thường do</th><th>Xem ở đâu</th></tr>
+<tr><td>Trình duyệt báo lỗi CORS</td><td>Thiếu header CORS trong response của Lambda, hoặc chưa bật CORS cho preflight OPTIONS, hoặc thật ra Lambda lỗi 5xx nên không có header</td><td>Tab Network của trình duyệt, log Lambda (bài {{n:api-gateway}})</td></tr>
+<tr><td><code>401 Unauthorized</code></td><td>Không gửi token, token hết hạn, gửi nhầm loại token</td><td>Header request, cấu hình authorizer (bài {{n:phan-quyen-api}})</td></tr>
+<tr><td><code>403 Forbidden</code></td><td>Sai đường dẫn hoặc method (REST API trả 403 "Missing Authentication Token" khi route không tồn tại), thiếu quyền IAM, WAF chặn</td><td>Cấu hình route API Gateway</td></tr>
+<tr><td><code>502 Bad Gateway</code></td><td>Lambda bị lỗi (exception) hoặc trả về sai định dạng</td><td>CloudWatch Logs của Lambda</td></tr>
+<tr><td><code>504</code> hoặc chờ khoảng 29 giây</td><td>Lambda chạy quá lâu, hay gặp nhất là không kết nối được RDS (sai VPC / security group)</td><td>Log Lambda có dòng "Task timed out" (bài {{n:vpc-rds}})</td></tr>
+<tr><td><code>500</code> do code của bạn trả về</td><td>Lỗi nghiệp vụ, lỗi SQL</td><td>Log Lambda</td></tr>
+</table>
+
+<h2>Amplify trong dự án này là gì</h2>
+<p>"Amplify" là tên chung của nhiều thứ, người mới hay bị rối:</p>
+<ul>
+<li><b>Amplify Hosting</b>: build và host Angular, mỗi nhánh Git một môi trường, có HTTPS và CDN.</li>
+<li><b>Amplify backend</b>: công cụ tạo Cognito, API, Lambda... Có <b>hai thế hệ</b> rất khác nhau:
+  <ul>
+  <li><b>Gen 1</b>: dùng lệnh <code>amplify add auth</code>, <code>amplify add function</code>, <code>amplify push</code>. Cấu hình nằm trong thư mục <code>amplify/backend/</code>. Hỗ trợ tạo hàm Lambda Python trực tiếp.</li>
+  <li><b>Gen 2</b>: viết backend bằng TypeScript trong thư mục <code>amplify/</code> (<code>backend.ts</code>, <code>auth/resource.ts</code>), dựa trên AWS CDK. Hàm Python được thêm qua CDK.</li>
+  </ul></li>
+<li><b>Amplify JS</b> (<code>aws-amplify</code>): thư viện frontend để Angular đăng nhập Cognito và gọi API.</li>
+</ul>
+<p>Bài {{n:amplify-backend}} hướng dẫn cách nhận biết dự án của bạn dùng thế hệ nào và làm việc với cả hai. Bài {{n:sam}} dạy AWS SAM, cách phổ biến khác để mô tả Lambda + API Gateway bằng code, nhiều dự án Amplify vẫn để phần API Lambda Python trong một stack SAM hoặc CDK riêng.</p>
+
+<h2>Lộ trình này dẫn bạn đi thế nào</h2>
+<table>
+<tr><th>Chặng</th><th>Học gì</th><th>Xong chặng bạn làm được</th></tr>
+<tr><td>0. Khởi động</td><td>Kiến trúc, tài khoản AWS, IAM, AWS CLI trên Windows</td><td>Gõ lệnh AWS từ PowerShell, hiểu quyền của mình</td></tr>
+<tr><td>1. Python</td><td>Python đủ để viết backend</td><td>Đọc và viết code Python của dự án</td></tr>
+<tr><td>2. Lambda và API</td><td>Lambda, API Gateway, tổ chức code, Powertools</td><td>Viết một API CRUD chạy trên Lambda</td></tr>
+<tr><td>3. RDS</td><td>Mạng, kết nối, SQL, kết nối từ Windows, migration</td><td>API đọc ghi RDS thật, xem dữ liệu bằng DBeaver</td></tr>
+<tr><td>4. Cognito và Angular</td><td>Token, authorizer, phân quyền, Angular gọi API</td><td>API có đăng nhập và phân quyền, FE gọi được</td></tr>
+<tr><td>5. Deploy, vận hành</td><td>Đóng gói, SAM, Amplify, test, CI/CD, giám sát, chi phí, bảo mật</td><td>Đưa code lên dev / prod an toàn, tự gỡ lỗi production</td></tr>
+<tr><td>6. Dự án thật</td><td>Một hệ thống trọn vẹn, cách vào dự án có sẵn</td><td>Tự tin nhận task trong dự án công ty</td></tr>
+</table>
+
+<h2>Chuẩn bị</h2>
+<ul>
+<li>Máy Windows 10 / 11 với quyền cài phần mềm.</li>
+<li>Một tài khoản AWS <b>cá nhân</b> để thực hành (bài {{n:aws-nen-tang}} hướng dẫn cách giữ chi phí gần bằng 0).</li>
+<li>VS Code với extension <b>Python</b> (của Microsoft) và <b>AWS Toolkit</b>.</li>
+<li>Git, Node.js LTS (để chạy Angular và Amplify CLI), Python 3.13, Docker Desktop (cho <code>sam local</code> và Postgres chạy ở máy).</li>
+</ul>
+<pre lang="ps">
+# Cài nhanh bằng winget (có sẵn trên Windows 10/11). Chạy PowerShell với quyền thường
+winget install -e --id Git.Git
+winget install -e --id OpenJS.NodeJS.LTS
+winget install -e --id Python.Python.3.13
+winget install -e --id Microsoft.VisualStudioCode
+winget install -e --id Amazon.AWSCLI
+winget install -e --id Amazon.SAM-CLI
+winget install -e --id Docker.DockerDesktop
+</pre>
+<p>Đóng PowerShell, mở lại, rồi kiểm tra:</p>
+<pre lang="out" sim="1">
+PS C:\Users\ban> git --version
+git version 2.47.1.windows.1
+PS C:\Users\ban> node -v
+v22.12.0
+PS C:\Users\ban> py --version
+Python 3.13.1
+PS C:\Users\ban> aws --version
+aws-cli/2.22.20 Python/3.12.6 Windows/11 exe/AMD64
+PS C:\Users\ban> sam --version
+SAM CLI, version 1.132.0
+</pre>
+<aside class="warn"><p>Số phiên bản trên máy bạn sẽ khác (mới hơn), không sao. Quan trọng là lệnh chạy được. Nếu báo "is not recognized as the name of a cmdlet", hãy đóng hết cửa sổ PowerShell và VS Code rồi mở lại để PATH được cập nhật.</p></aside>
+
+<quiz q="Angular gọi API nhận về lỗi 502 Bad Gateway. Nên nhìn vào đâu đầu tiên?">
+- Cấu hình CORS trong Angular
+- Cấu hình Cognito User Pool
++ CloudWatch Logs của hàm Lambda
+- Bảng trong RDS
+? 502 từ API Gateway gần như luôn có nghĩa là Lambda đã ném exception hoặc trả về sai định dạng. Lý do chính xác nằm trong log của Lambda.
+</quiz>
+<quiz q="Vì sao hàm Lambda trong dự án phải được gắn vào VPC?">
+- Vì Lambda không chạy được nếu thiếu VPC
++ Vì RDS nằm trong private subnet của VPC, Lambda phải vào cùng mạng mới kết nối được
+- Vì Cognito yêu cầu
+- Để Lambda chạy nhanh hơn
+? Mặc định Lambda chạy trong mạng do AWS quản lý, có Internet nhưng không thấy tài nguyên private trong VPC của bạn. RDS đặt ở private subnet nên Lambda phải được cấu hình vào VPC đó.
+</quiz>
+
+<details class="ex"><summary>Vẽ lại kiến trúc dự án của bạn</summary>
+<p>Mở dự án ở công ty (hoặc hỏi một đồng đội) và trả lời trên giấy:</p>
+<ol>
+<li>Dự án chạy ở region nào? Có mấy môi trường (dev, staging, prod)?</li>
+<li>Amplify Gen 1 hay Gen 2? (Gen 1 có thư mục <code>amplify/backend/</code>, Gen 2 có file <code>amplify/backend.ts</code>.)</li>
+<li>Có bao nhiêu hàm Lambda? Mỗi hàm phục vụ những đường dẫn API nào?</li>
+<li>RDS là PostgreSQL hay MySQL? Có dùng RDS Proxy không?</li>
+<li>API Gateway kiểm token bằng Cognito authorizer hay IAM?</li>
+</ol>
+<details class="sol"><summary>Gợi ý tìm câu trả lời</summary>
+<ul>
+<li>Region: file <code>amplify/team-provider-info.json</code> (Gen 1), <code>amplify_outputs.json</code> (Gen 2), hoặc góc trên bên phải AWS Console.</li>
+<li>Danh sách Lambda: thư mục <code>amplify/backend/function/</code> (Gen 1), hoặc Console, mục Lambda, lọc theo tên dự án.</li>
+<li>Loại database: Console, mục RDS, cột Engine.</li>
+<li>Kiểu authorizer: Console, API Gateway, chọn API, mục Authorizers.</li>
+</ul>
+<p>Giữ tờ giấy này. Mỗi chặng học xong, bạn sẽ hiểu thêm một ô trên đó.</p>
+</details>
+</details>

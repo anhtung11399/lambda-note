@@ -1,0 +1,250 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Bài 05: Hàm Lambda đầu tiên: Console, CLI và log · Lambda Python từ A đến Z</title>
+<meta name="description" content="Tạo hàm trên Console, test event, xem log CloudWatch, biến môi trường, rồi làm lại toàn bộ bằng AWS CLI từ PowerShell.">
+<meta name="theme-color" content="#EC7211">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+<script src="theme.js"></script>
+<script src="app.js" defer></script>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs><marker id="ar" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" class="mk"/></marker></defs></svg>
+<header class="top">
+  <button class="menu" type="button" aria-label="Mở danh sách bài"><span></span><span></span><span></span></button>
+  <a class="brand" href="index.html"><img src="favicon.svg" alt="" width="28" height="28">Lambda <b>Python</b></a>
+  <nav class="topnav"><a href="index.html#lo-trinh">Lộ trình</a><a href="lenh-hay-dung.html">Lệnh hay dùng</a><a href="loi-thuong-gap.html">Lỗi thường gặp</a><a href="thuat-ngu.html">Thuật ngữ</a></nav>
+  <button class="theme" type="button" aria-label="Đổi giao diện sáng / tối"><svg viewBox="0 0 24 24" width="20" height="20"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z" fill="currentColor"/></svg></button>
+</header>
+<div class="layout">
+  <aside class="side" aria-label="Danh sách bài">
+    <div class="prog"><div class="prog-t"><span>Tiến độ</span><b class="prog-n">0/27</b></div><div class="prog-b"><i></i></div></div>
+    <div class="sb-phase"><div class="sb-ph" style="--pc:#64748b"><span>Chặng 0</span> Khởi động</div><ol><li><a href="lo-trinh.html" data-slug="lo-trinh"><i class="dot"></i><span class="no">00</span><span class="tx">Serverless và kiến trúc dự án của bạn</span></a></li><li><a href="aws-nen-tang.html" data-slug="aws-nen-tang"><i class="dot"></i><span class="no">01</span><span class="tx">Tài khoản AWS, IAM và AWS CLI trên Windows</span></a></li></ol></div><div class="sb-phase"><div class="sb-ph" style="--pc:#3776ab"><span>Chặng 1</span> Python cho Lambda</div><ol><li><a href="python-co-ban.html" data-slug="python-co-ban"><i class="dot"></i><span class="no">02</span><span class="tx">Python nhanh cho người đã biết TypeScript</span></a></li><li><a href="python-backend.html" data-slug="python-backend"><i class="dot"></i><span class="no">03</span><span class="tx">Python viết backend: typing, pydantic, lỗi, logging</span></a></li></ol></div><div class="sb-phase"><div class="sb-ph" style="--pc:#ec7211"><span>Chặng 2</span> Lambda và API</div><ol><li><a href="lambda-hoat-dong.html" data-slug="lambda-hoat-dong"><i class="dot"></i><span class="no">04</span><span class="tx">Lambda chạy thế nào</span></a></li><li><a href="ham-dau-tien.html" data-slug="ham-dau-tien" aria-current="page"><i class="dot"></i><span class="no">05</span><span class="tx">Hàm Lambda đầu tiên: Console, CLI và log</span></a></li><li><a href="api-gateway.html" data-slug="api-gateway"><i class="dot"></i><span class="no">06</span><span class="tx">API Gateway + Lambda: từ request tới response</span></a></li><li><a href="to-chuc-code.html" data-slug="to-chuc-code"><i class="dot"></i><span class="no">07</span><span class="tx">Tổ chức code một API Lambda thật</span></a></li><li><a href="powertools.html" data-slug="powertools"><i class="dot"></i><span class="no">08</span><span class="tx">Powertools for AWS Lambda (Python)</span></a></li></ol></div><div class="sb-phase"><div class="sb-ph" style="--pc:#059669"><span>Chặng 3</span> Dữ liệu với RDS</div><ol><li><a href="vpc-rds.html" data-slug="vpc-rds"><i class="dot"></i><span class="no">09</span><span class="tx">Mạng cho RDS: VPC, security group, Lambda trong VPC</span></a></li><li><a href="python-postgres.html" data-slug="python-postgres"><i class="dot"></i><span class="no">10</span><span class="tx">Lambda nói chuyện với RDS: kết nối, truy vấn, transaction</span></a></li><li><a href="rds-tu-windows.html" data-slug="rds-tu-windows"><i class="dot"></i><span class="no">11</span><span class="tx">Kết nối RDS từ máy Windows</span></a></li><li><a href="migration-du-lieu.html" data-slug="migration-du-lieu"><i class="dot"></i><span class="no">12</span><span class="tx">Migration, dữ liệu mẫu và tối ưu truy vấn</span></a></li></ol></div><div class="sb-phase"><div class="sb-ph" style="--pc:#dc2626"><span>Chặng 4</span> Cognito và Angular</div><ol><li><a href="cognito.html" data-slug="cognito"><i class="dot"></i><span class="no">13</span><span class="tx">Cognito: user pool, token và nhóm</span></a></li><li><a href="phan-quyen-api.html" data-slug="phan-quyen-api"><i class="dot"></i><span class="no">14</span><span class="tx">Bảo vệ API: authorizer, claims và phân quyền</span></a></li><li><a href="angular-amplify.html" data-slug="angular-amplify"><i class="dot"></i><span class="no">15</span><span class="tx">Angular gọi API Lambda qua Amplify</span></a></li></ol></div><div class="sb-phase"><div class="sb-ph" style="--pc:#7c3aed"><span>Chặng 5</span> Đóng gói, deploy, vận hành</div><ol><li><a href="dong-goi.html" data-slug="dong-goi"><i class="dot"></i><span class="no">16</span><span class="tx">Đóng gói thư viện trên Windows: zip, layer, container</span></a></li><li><a href="sam.html" data-slug="sam"><i class="dot"></i><span class="no">17</span><span class="tx">Hạ tầng dạng code với AWS SAM</span></a></li><li><a href="amplify-backend.html" data-slug="amplify-backend"><i class="dot"></i><span class="no">18</span><span class="tx">Lambda Python trong dự án Amplify (Gen 1 và Gen 2)</span></a></li><li><a href="test.html" data-slug="test"><i class="dot"></i><span class="no">19</span><span class="tx">Test Lambda: pytest, moto, database thật, debug</span></a></li><li><a href="ci-cd.html" data-slug="ci-cd"><i class="dot"></i><span class="no">20</span><span class="tx">Nhiều môi trường và CI/CD</span></a></li><li><a href="giam-sat.html" data-slug="giam-sat"><i class="dot"></i><span class="no">21</span><span class="tx">Giám sát và gỡ lỗi production</span></a></li><li><a href="hieu-nang-chi-phi.html" data-slug="hieu-nang-chi-phi"><i class="dot"></i><span class="no">22</span><span class="tx">Hiệu năng và chi phí</span></a></li><li><a href="bat-dong-bo.html" data-slug="bat-dong-bo"><i class="dot"></i><span class="no">23</span><span class="tx">Việc chạy nền: SQS, EventBridge, S3, Step Functions</span></a></li><li><a href="bao-mat.html" data-slug="bao-mat"><i class="dot"></i><span class="no">24</span><span class="tx">Bảo mật cho API serverless</span></a></li></ol></div><div class="sb-phase"><div class="sb-ph" style="--pc:#0f766e"><span>Chặng 6</span> Dự án thật</div><ol><li><a href="du-an.html" data-slug="du-an"><i class="dot"></i><span class="no">25</span><span class="tx">Dự án: hệ thống &quot;Quản lý công việc&quot; từ A đến Z</span></a></li><li><a href="vao-du-an.html" data-slug="vao-du-an"><i class="dot"></i><span class="no">26</span><span class="tx">Ngày đầu vào dự án Amplify có sẵn</span></a></li></ol></div><div class="sb-phase"><div class="sb-ph" style="--pc:#64748b"><span>Tra cứu</span></div><ol><li><a href="lenh-hay-dung.html"><i class="dot plain"></i><span class="tx">Lệnh hay dùng hằng ngày</span></a></li><li><a href="loi-thuong-gap.html"><i class="dot plain"></i><span class="tx">Lỗi thường gặp và cách sửa</span></a></li><li><a href="thuat-ngu.html"><i class="dot plain"></i><span class="tx">Từ điển thuật ngữ serverless</span></a></li></ol></div>
+  </aside>
+  <div class="scrim"></div>
+  <main id="main"><article class="lesson" data-slug="ham-dau-tien">
+  <header class="l-head">
+    <div class="l-meta"><span class="ph" style="--pc:#ec7211">Chặng 2 · Lambda và API</span><span>Bài 05</span><span>45 phút đọc + làm bài</span></div>
+    <h1>Hàm Lambda đầu tiên: Console, CLI và log</h1>
+    <p class="lead">Tạo hàm trên Console, test event, xem log CloudWatch, biến môi trường, rồi làm lại toàn bộ bằng AWS CLI từ PowerShell.</p>
+    <div class="goals"><b>Học xong bài này bạn sẽ:</b><ul><li>Tạo, chạy, sửa một hàm Lambda Python</li><li>Deploy bằng AWS CLI từ Windows</li><li>Đọc log CloudWatch để gỡ lỗi</li></ul></div>
+  </header>
+  <div class="prose"><h2 id="cach-1-tao-ham-tren-console"><a href="#cach-1-tao-ham-tren-console" class="anchor" aria-hidden="true">#</a>Cách 1: tạo hàm trên Console</h2>
+<p>Làm trên Console một lần để nhìn thấy mọi thứ, rồi ta sẽ làm lại bằng lệnh.</p>
+<ol class="steps">
+<li>Đăng nhập Console, chọn region <code>ap-southeast-1</code>, tìm dịch vụ <b>Lambda</b>, bấm <b>Create function</b>.</li>
+<li>Chọn <b>Author from scratch</b>. Function name: <code>hello-python</code>. Runtime: <b>Python 3.13</b>. Architecture: <b>arm64</b>.</li>
+<li>Mục <b>Permissions</b>: để mặc định "Create a new role with basic Lambda permissions". AWS tạo một execution role chỉ có quyền ghi log CloudWatch.</li>
+<li>Bấm <b>Create function</b>. Bạn sẽ thấy trình soạn code với file <code>lambda_function.py</code>.</li>
+</ol>
+<p>Thay code bằng:</p>
+<div class="code"><div class="code-h"><span>lambda_function.py</span><button class="copy" type="button">Sao chép</button></div><pre><code><span class="k">import</span> json
+<span class="k">import</span> logging
+<span class="k">import</span> os
+
+logger = logging.<span class="f">getLogger</span>()
+logger.<span class="f">setLevel</span>(logging.INFO)
+
+GREETING = os.environ.<span class="f">get</span>(<span class="s">&quot;GREETING&quot;</span>, <span class="s">&quot;Xin chào&quot;</span>)
+
+
+<span class="k">def</span> <span class="f">lambda_handler</span>(event, context):
+    logger.<span class="f">info</span>(<span class="s">&quot;event nhận được: %s&quot;</span>, json.<span class="f">dumps</span>(event, ensure_ascii=<span class="k">False</span>))
+    name = event.<span class="f">get</span>(<span class="s">&quot;name&quot;</span>, <span class="s">&quot;bạn&quot;</span>)
+    message = <span class="s">f&quot;{GREETING}, {name}!&quot;</span>
+    <span class="k">return</span> {<span class="s">&quot;message&quot;</span>: message, <span class="s">&quot;request_id&quot;</span>: context.aws_request_id}</code></pre></div>
+<ol class="steps" start="5">
+<li>Bấm <b>Deploy</b> (code trên Console không tự lưu, quên bấm Deploy là chạy code cũ).</li>
+<li>Bấm mũi tên cạnh nút <b>Test</b>, chọn <b>Configure test event</b>. Tên: <code>an</code>. Nội dung: <code>{"name": "An"}</code>. Lưu.</li>
+<li>Bấm <b>Test</b>. Khung kết quả hiện:</li>
+</ol>
+<div class="term sim" role="img" aria-label="Terminal — kết quả minh hoạ"><div class="term-h"><i></i><i></i><i></i><span>Terminal — kết quả minh hoạ</span><b class="term-sim">Mô phỏng</b></div><pre>Status: Succeeded
+Test Event Name: an
+
+Response:
+{
+  &quot;message&quot;: &quot;Xin chào, An!&quot;,
+  &quot;request_id&quot;: &quot;6c1b5a9e-0d2f-4c42-9d3e-1f2a3b4c5d6e&quot;
+}
+
+Function Logs:
+START RequestId: 6c1b5a9e-0d2f-4c42-9d3e-1f2a3b4c5d6e Version: $LATEST
+[INFO]	2025-03-01T02:30:11.512Z	6c1b5a9e-...	event nhận được: {&quot;name&quot;: &quot;An&quot;}
+END RequestId: 6c1b5a9e-0d2f-4c42-9d3e-1f2a3b4c5d6e
+REPORT RequestId: 6c1b5a9e-...	Duration: 1.87 ms	Billed Duration: 2 ms	Memory Size: 128 MB	Max Memory Used: 36 MB	Init Duration: 95.10 ms</pre></div>
+<h3>Đọc dòng REPORT</h3>
+<ul>
+<li><b>Duration</b>: thời gian chạy handler.</li>
+<li><b>Billed Duration</b>: thời gian bị tính tiền (làm tròn lên mili giây).</li>
+<li><b>Max Memory Used</b>: bộ nhớ dùng thật. Nếu sát Memory Size, tăng memory.</li>
+<li><b>Init Duration</b>: chỉ có khi cold start.</li>
+</ul>
+
+<h3>Biến môi trường, timeout, memory</h3>
+<ol class="steps">
+<li>Tab <b>Configuration</b>, mục <b>Environment variables</b>, Edit, thêm <code>GREETING</code> = <code>Chào buổi sáng</code>. Test lại.</li>
+<li>Mục <b>General configuration</b>, Edit: Memory <code>512</code> MB, Timeout <code>10</code> giây.</li>
+</ol>
+<aside class="warn"><p>Timeout mặc định là <b>3 giây</b>. Hàm đầu tiên kết nối RDS của bạn gần như chắc chắn sẽ vượt mức đó trong lần cold start. Luôn chỉnh timeout khi tạo hàm.</p></aside>
+
+<h3>Xem log trong CloudWatch</h3>
+<p>Tab <b>Monitor</b>, bấm <b>View CloudWatch logs</b>. Mỗi hàm có một <b>log group</b> tên <code>/aws/lambda/hello-python</code>. Mỗi môi trường thực thi ghi vào một <b>log stream</b> riêng. Request mới nhất thường ở stream trên cùng.</p>
+
+<h2 id="cach-2-lam-lai-toan-bo-bang-aws-cli-tu-powershell"><a href="#cach-2-lam-lai-toan-bo-bang-aws-cli-tu-powershell" class="anchor" aria-hidden="true">#</a>Cách 2: làm lại toàn bộ bằng AWS CLI từ PowerShell</h2>
+<p>Trong dự án thật, không ai sửa code trên Console. Code nằm trong Git, deploy bằng lệnh hoặc pipeline. Bước này giúp bạn hiểu những gì SAM / Amplify làm hộ ở phía sau.</p>
+<h3>Bước 1: tạo execution role</h3>
+<p>Role cần một <b>trust policy</b> cho phép dịch vụ Lambda "đội" role này:</p>
+<div class="code"><div class="code-h"><span>trust.json</span><button class="copy" type="button">Sao chép</button></div><pre><code>{
+  <span class="s">&quot;Version&quot;</span>: <span class="s">&quot;2012-10-17&quot;</span>,
+  <span class="s">&quot;Statement&quot;</span>: [
+    {
+      <span class="s">&quot;Effect&quot;</span>: <span class="s">&quot;Allow&quot;</span>,
+      <span class="s">&quot;Principal&quot;</span>: { <span class="s">&quot;Service&quot;</span>: <span class="s">&quot;lambda.amazonaws.com&quot;</span> },
+      <span class="s">&quot;Action&quot;</span>: <span class="s">&quot;sts:AssumeRole&quot;</span>
+    }
+  ]
+}</code></pre></div>
+<div class="code"><div class="code-h"><span>PowerShell (Windows)</span><button class="copy" type="button">Sao chép</button></div><pre><code><span class="k">mkdir</span> hello-cli; <span class="k">cd</span> hello-cli
+<span class="c"># (lưu nội dung trên vào trust.json trong thư mục này)</span>
+$env:AWS_PROFILE = <span class="s">&quot;ca-nhan&quot;</span>
+
+<span class="k">aws</span> iam create-role --role-name hello-cli-role --assume-role-policy-document file://trust.json
+<span class="k">aws</span> iam attach-role-policy --role-name hello-cli-role `
+  --policy-arn arn:<span class="k">aws</span>:iam::<span class="k">aws</span>:policy/service-role/AWSLambdaBasicExecutionRole
+
+$ROLE_ARN = <span class="k">aws</span> iam get-role --role-name hello-cli-role --query Role.Arn --output text
+$ROLE_ARN</code></pre></div>
+<aside class="tip"><p>Trong PowerShell, dấu <code>`</code> (backtick) ở cuối dòng để viết tiếp lệnh ở dòng sau, giống dấu <code>\</code> trong bash. Truyền nội dung file JSON bằng <code>file://tên.json</code> để tránh rắc rối với dấu nháy kép trong PowerShell.</p></aside>
+
+<h3>Bước 2: viết code và đóng gói zip</h3>
+<div class="code"><div class="code-h"><span>app.py</span><button class="copy" type="button">Sao chép</button></div><pre><code><span class="k">import</span> json
+<span class="k">import</span> os
+
+
+<span class="k">def</span> <span class="f">handler</span>(event, context):
+    name = (event <span class="k">or</span> {}).<span class="f">get</span>(<span class="s">&quot;name&quot;</span>, <span class="s">&quot;bạn&quot;</span>)
+    <span class="k">return</span> {<span class="s">&quot;message&quot;</span>: <span class="s">f&quot;{os.environ.get('GREETING', 'Xin chào')}, {name}!&quot;</span>}</code></pre></div>
+<div class="code"><div class="code-h"><span>PowerShell (Windows)</span><button class="copy" type="button">Sao chép</button></div><pre><code><span class="c"># Hàm chỉ có một file, không có thư viện ngoài: zip thẳng file đó</span>
+Compress-Archive -Path app.<span class="k">py</span> -DestinationPath function.zip -Force</code></pre></div>
+<aside class="warn"><p>Với hàm có thư mục con và thư viện, <code>Compress-Archive</code> của Windows PowerShell 5.1 có thể ghi đường dẫn bằng dấu <code>\</code>, Lambda (Linux) không nhận ra cấu trúc thư mục. Dùng <code>tar</code> (có sẵn trên Windows 10/11) hoặc script Python ở bài 16.</p></aside>
+
+<h3>Bước 3: tạo hàm</h3>
+<div class="code"><div class="code-h"><span>PowerShell (Windows)</span><button class="copy" type="button">Sao chép</button></div><pre><code><span class="k">aws</span> lambda create-function `
+  --function-name hello-cli `
+  --runtime python3.<span class="n">13</span> `
+  --architectures arm64 `
+  --handler app.handler `
+  --role $ROLE_ARN `
+  --zip-file fileb://function.zip `
+  --timeout <span class="n">10</span> --memory-size <span class="n">512</span> `
+  --environment <span class="s">&quot;Variables={GREETING=Chào từ CLI}&quot;</span></code></pre></div>
+<p>Nếu báo lỗi <code>The role defined for the function cannot be assumed by Lambda</code>: role vừa tạo chưa kịp lan truyền trong IAM. Chờ 10 giây rồi chạy lại.</p>
+
+<h3>Bước 4: gọi thử</h3>
+<div class="code"><div class="code-h"><span>PowerShell (Windows)</span><button class="copy" type="button">Sao chép</button></div><pre><code><span class="k">aws</span> lambda invoke --function-name hello-cli `
+  --cli-binary-format raw-in-base64-out `
+  --payload <span class="s">'{\&quot;name\&quot;: \&quot;Bình\&quot;}'</span> out.json
+Get-Content out.json -Encoding utf8</code></pre></div>
+<div class="term sim" role="img" aria-label="Terminal — kết quả minh hoạ"><div class="term-h"><i></i><i></i><i></i><span>Terminal — kết quả minh hoạ</span><b class="term-sim">Mô phỏng</b></div><pre><span class="t-ps">PS C:\code\hello-cli&gt; </span><span class="t-c">aws lambda invoke --function-name hello-cli --cli-binary-format raw-in-base64-out --payload '{\&quot;name\&quot;: \&quot;Bình\&quot;}' out.json</span>
+{
+    &quot;StatusCode&quot;: 200,
+    &quot;ExecutedVersion&quot;: &quot;$LATEST&quot;
+}
+<span class="t-ps">PS C:\code\hello-cli&gt; </span><span class="t-c">Get-Content out.json -Encoding utf8</span>
+{&quot;message&quot;: &quot;Chào từ CLI, Bình!&quot;}</pre></div>
+<aside class="tip"><p>Dấu nháy trong PowerShell rất phiền. Nếu <code>--payload</code> báo lỗi JSON, ghi payload ra file rồi dùng <code>--payload fileb://event.json</code>. Cách này luôn chạy đúng.</p></aside>
+<div class="code"><div class="code-h"><span>PowerShell (Windows)</span><button class="copy" type="button">Sao chép</button></div><pre><code><span class="s">'{&quot;name&quot;: &quot;Chi&quot;}'</span> | Set-Content -Encoding ascii event.json
+<span class="k">aws</span> lambda invoke --function-name hello-cli --payload fileb://event.json out.json</code></pre></div>
+
+<h3>Bước 5: sửa code và deploy lại</h3>
+<div class="code"><div class="code-h"><span>PowerShell (Windows)</span><button class="copy" type="button">Sao chép</button></div><pre><code><span class="c"># sửa app.py xong</span>
+Compress-Archive -Path app.<span class="k">py</span> -DestinationPath function.zip -Force
+<span class="k">aws</span> lambda update-function-<span class="k">code</span> --function-name hello-cli --zip-file fileb://function.zip
+<span class="k">aws</span> lambda wait function-updated --function-name hello-cli    <span class="c"># chờ cập nhật xong</span>
+
+<span class="c"># đổi cấu hình</span>
+<span class="k">aws</span> lambda update-function-configuration --function-name hello-cli `
+  --environment <span class="s">&quot;Variables={GREETING=Chào buổi tối}&quot;</span></code></pre></div>
+<aside class="warn"><p><code>update-function-configuration</code> với <code>--environment</code> <b>thay toàn bộ</b> biến môi trường, không phải thêm một biến. Biến nào không ghi trong lệnh sẽ bị xoá. Nhiều người đã làm mất cấu hình production theo cách này.</p></aside>
+
+<h3>Bước 6: xem log ngay trong terminal</h3>
+<div class="code"><div class="code-h"><span>PowerShell (Windows)</span><button class="copy" type="button">Sao chép</button></div><pre><code><span class="k">aws</span> logs tail /<span class="k">aws</span>/lambda/hello-cli --since <span class="n">10m</span>          <span class="c"># 10 phút gần nhất</span>
+<span class="k">aws</span> logs tail /<span class="k">aws</span>/lambda/hello-cli --follow             <span class="c"># theo dõi liên tục, Ctrl+C để thoát</span>
+<span class="k">aws</span> logs tail /<span class="k">aws</span>/lambda/hello-cli --since <span class="n">1h</span> --filter-pattern ERROR</code></pre></div>
+<div class="term sim" role="img" aria-label="Terminal — kết quả minh hoạ"><div class="term-h"><i></i><i></i><i></i><span>Terminal — kết quả minh hoạ</span><b class="term-sim">Mô phỏng</b></div><pre>2025-03-01T02:41:07.120000+00:00 2025/03/01/[$LATEST]a1b2c3 START RequestId: 0d9e... Version: $LATEST
+2025-03-01T02:41:07.125000+00:00 2025/03/01/[$LATEST]a1b2c3 END RequestId: 0d9e...
+2025-03-01T02:41:07.125000+00:00 2025/03/01/[$LATEST]a1b2c3 REPORT RequestId: 0d9e... Duration: 1.52 ms Billed Duration: 2 ms Memory Size: 512 MB Max Memory Used: 37 MB</pre></div>
+
+<h3>Bước 7: dọn dẹp</h3>
+<div class="code"><div class="code-h"><span>PowerShell (Windows)</span><button class="copy" type="button">Sao chép</button></div><pre><code><span class="k">aws</span> lambda delete-function --function-name hello-cli
+<span class="k">aws</span> iam detach-role-policy --role-name hello-cli-role --policy-arn arn:<span class="k">aws</span>:iam::<span class="k">aws</span>:policy/service-role/AWSLambdaBasicExecutionRole
+<span class="k">aws</span> iam delete-role --role-name hello-cli-role
+<span class="k">aws</span> logs delete-log-group --log-group-name /<span class="k">aws</span>/lambda/hello-cli</code></pre></div>
+
+<h2 id="khi-ham-nem-exception"><a href="#khi-ham-nem-exception" class="anchor" aria-hidden="true">#</a>Khi hàm ném exception</h2>
+<p>Thử sửa handler cho lỗi để biết lỗi trông như thế nào:</p>
+<div class="code"><div class="code-h"><span>Python</span><button class="copy" type="button">Sao chép</button></div><pre><code><span class="k">def</span> <span class="f">handler</span>(event, context):
+    <span class="k">return</span> {<span class="s">&quot;value&quot;</span>: event[<span class="s">&quot;khong_co_khoa_nay&quot;</span>]}</code></pre></div>
+<div class="term sim" role="img" aria-label="Terminal — kết quả minh hoạ"><div class="term-h"><i></i><i></i><i></i><span>Terminal — kết quả minh hoạ</span><b class="term-sim">Mô phỏng</b></div><pre>{
+  &quot;errorMessage&quot;: &quot;'khong_co_khoa_nay'&quot;,
+  &quot;errorType&quot;: &quot;KeyError&quot;,
+  &quot;requestId&quot;: &quot;1a2b3c4d-...&quot;,
+  &quot;stackTrace&quot;: [
+    &quot;  File \&quot;/var/task/app.py\&quot;, line 2, in handler\n    return {\&quot;value\&quot;: event[\&quot;khong_co_khoa_nay\&quot;]}\n&quot;
+  ]
+}</pre></div>
+<p>Code của bạn nằm ở <code>/var/task/</code> trên môi trường Lambda. Stack trace cho biết file và dòng lỗi, đọc từ dưới lên. Khi hàm được gọi qua API Gateway, client chỉ thấy <code>502</code> hoặc <code>500 Internal server error</code>, chi tiết chỉ có trong log.</p>
+
+<h2 id="lam-viec-voi-ham-that-cua-du-an-chi-doc"><a href="#lam-viec-voi-ham-that-cua-du-an-chi-doc" class="anchor" aria-hidden="true">#</a>Làm việc với hàm thật của dự án (chỉ đọc)</h2>
+<p>Những lệnh này an toàn để chạy trên tài khoản dev của công ty, giúp bạn hiểu hàm đang được cấu hình ra sao:</p>
+<div class="code"><div class="code-h"><span>PowerShell (Windows)</span><button class="copy" type="button">Sao chép</button></div><pre><code>$env:AWS_PROFILE = <span class="s">&quot;duan-dev&quot;</span>
+<span class="k">aws</span> lambda list-functions --query <span class="s">&quot;Functions[].[FunctionName,Runtime,MemorySize,Timeout]&quot;</span> --output table
+<span class="k">aws</span> lambda get-function-configuration --function-name TEN_HAM
+<span class="k">aws</span> lambda get-function --function-name TEN_HAM --query Code.Location --output text   <span class="c"># link tải gói code hiện tại</span>
+<span class="k">aws</span> logs tail /<span class="k">aws</span>/lambda/TEN_HAM --since <span class="n">30m</span></code></pre></div>
+<aside class="real"><p>Lệnh <code>get-function</code> trả về link tải gói zip đang chạy thật. Rất hữu ích khi nghi ngờ "code trên Lambda khác code trong Git": tải về, giải nén, so sánh.</p></aside>
+
+<div class="quiz"><p class="qq"><b>Câu hỏi nhanh.</b> Bạn sửa code trên Console, bấm Test nhưng kết quả vẫn như cũ. Vì sao?</p><div class="qo"><button type="button" class="opt">Lambda cache kết quả 5 phút</button><button type="button" class="opt" data-ok>Chưa bấm Deploy nên Lambda vẫn chạy bản code cũ</button><button type="button" class="opt">Phải xoá hàm và tạo lại</button><button type="button" class="opt">Test event bị lỗi</button></div><p class="why" hidden>Trình soạn code trên Console chỉ lưu bản nháp. Phải bấm Deploy thì code mới được cập nhật.</p></div>
+<div class="quiz"><p class="qq"><b>Câu hỏi nhanh.</b> Hàm đang có 3 biến môi trường. Bạn chạy update-function-configuration --environment 'Variables={DEBUG=true}'. Kết quả?</p><div class="qo"><button type="button" class="opt">Thêm DEBUG, giữ 3 biến cũ</button><button type="button" class="opt" data-ok>Chỉ còn đúng biến DEBUG, 3 biến cũ bị xoá</button><button type="button" class="opt">Lỗi vì thiếu biến</button><button type="button" class="opt">Không thay đổi gì</button></div><p class="why" hidden>Tham số --environment thay toàn bộ tập biến. Muốn thêm một biến, hãy lấy danh sách hiện tại rồi gửi đủ cả cũ lẫn mới, hoặc sửa trong template / Console.</p></div>
+
+<details class="ex"><summary>Hàm tính tiền điện</summary>
+<p>Tạo hàm <code>tien-dien</code> bằng CLI. Event: <code>{"kwh": 250}</code>. Trả về số tiền theo bậc thang (đơn giản hoá): 50 kWh đầu 1.800 đ, 50 kWh tiếp 1.900 đ, phần còn lại 2.300 đ. Nếu thiếu <code>kwh</code> hoặc âm, trả <code>{"error": "..."}</code>. Gọi thử bằng <code>aws lambda invoke</code> với 3 event khác nhau và xem log.</p>
+<details class="sol"><summary>Lời giải</summary>
+<div class="code"><div class="code-h"><span>app.py</span><button class="copy" type="button">Sao chép</button></div><pre><code>BAC = [(<span class="n">50</span>, <span class="n">1800</span>), (<span class="n">50</span>, <span class="n">1900</span>), (<span class="k">None</span>, <span class="n">2300</span>)]   <span class="c"># (số kWh của bậc, đơn giá). None = phần còn lại</span>
+
+
+<span class="k">def</span> <span class="f">handler</span>(event, context):
+    kwh = (event <span class="k">or</span> {}).<span class="f">get</span>(<span class="s">&quot;kwh&quot;</span>)
+    <span class="k">if</span> <span class="k">not</span> <span class="b">isinstance</span>(kwh, (<span class="t">int</span>, <span class="t">float</span>)) <span class="k">or</span> kwh &lt; <span class="n">0</span>:
+        <span class="k">return</span> {<span class="s">&quot;error&quot;</span>: <span class="s">&quot;kwh phải là số không âm&quot;</span>}
+    con_lai, tong, chi_tiet = kwh, <span class="n">0</span>, []
+    <span class="k">for</span> so_kwh, gia <span class="k">in</span> BAC:
+        dung = con_lai <span class="k">if</span> so_kwh <span class="k">is</span> <span class="k">None</span> <span class="k">else</span> <span class="b">min</span>(con_lai, so_kwh)
+        <span class="k">if</span> dung &lt;= <span class="n">0</span>:
+            <span class="k">break</span>
+        tong += dung * gia
+        chi_tiet.<span class="f">append</span>({<span class="s">&quot;kwh&quot;</span>: dung, <span class="s">&quot;don_gia&quot;</span>: gia})
+        con_lai -= dung
+    <span class="k">return</span> {<span class="s">&quot;kwh&quot;</span>: kwh, <span class="s">&quot;tong_tien&quot;</span>: <span class="f">round</span>(tong), <span class="s">&quot;chi_tiet&quot;</span>: chi_tiet}</code></pre></div>
+<div class="code"><div class="code-h"><span>PowerShell (Windows)</span><button class="copy" type="button">Sao chép</button></div><pre><code>Compress-Archive -Path app.<span class="k">py</span> -DestinationPath function.zip -Force
+<span class="k">aws</span> lambda create-function --function-name tien-dien --runtime python3.<span class="n">13</span> --architectures arm64 `
+  --handler app.handler --role $ROLE_ARN --zip-file fileb://function.zip
+<span class="s">'{&quot;kwh&quot;: 250}'</span> | Set-Content -Encoding ascii e1.json
+<span class="k">aws</span> lambda invoke --function-name tien-dien --payload fileb://e1.json out.json; Get-Content out.json</code></pre></div>
+<div class="term sim" role="img" aria-label="Terminal — kết quả minh hoạ"><div class="term-h"><i></i><i></i><i></i><span>Terminal — kết quả minh hoạ</span><b class="term-sim">Mô phỏng</b></div><pre>{&quot;kwh&quot;: 250, &quot;tong_tien&quot;: 530000, &quot;chi_tiet&quot;: [{&quot;kwh&quot;: 50, &quot;don_gia&quot;: 1800}, {&quot;kwh&quot;: 50, &quot;don_gia&quot;: 1900}, {&quot;kwh&quot;: 150, &quot;don_gia&quot;: 2300}]}</pre></div>
+</details>
+</details>
+</div>
+  <div class="done-box"><button class="done-btn" type="button" data-slug="ham-dau-tien">Đánh dấu đã học xong bài này</button></div>
+  <nav class="pn"><a class="prev" href="lambda-hoat-dong.html"><small>Bài trước</small>Lambda chạy thế nào</a><a class="next" href="api-gateway.html"><small>Bài tiếp theo</small>API Gateway + Lambda: từ request tới response</a></nav>
+</article></main>
+  <nav class="toc" aria-label="Trong bài này"><div class="toc-h">Trong bài này</div><a href="#cach-1-tao-ham-tren-console">Cách 1: tạo hàm trên Console</a><a href="#cach-2-lam-lai-toan-bo-bang-aws-cli-tu-powershell">Cách 2: làm lại toàn bộ bằng AWS CLI từ PowerShell</a><a href="#khi-ham-nem-exception">Khi hàm ném exception</a><a href="#lam-viec-voi-ham-that-cua-du-an-chi-doc">Làm việc với hàm thật của dự án (chỉ đọc)</a></nav>
+</div>
+</body>
+</html>

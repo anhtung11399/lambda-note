@@ -1,0 +1,257 @@
+<h2>Cách 1: tạo hàm trên Console</h2>
+<p>Làm trên Console một lần để nhìn thấy mọi thứ, rồi ta sẽ làm lại bằng lệnh.</p>
+<ol class="steps">
+<li>Đăng nhập Console, chọn region <code>ap-southeast-1</code>, tìm dịch vụ <b>Lambda</b>, bấm <b>Create function</b>.</li>
+<li>Chọn <b>Author from scratch</b>. Function name: <code>hello-python</code>. Runtime: <b>Python 3.13</b>. Architecture: <b>arm64</b>.</li>
+<li>Mục <b>Permissions</b>: để mặc định "Create a new role with basic Lambda permissions". AWS tạo một execution role chỉ có quyền ghi log CloudWatch.</li>
+<li>Bấm <b>Create function</b>. Bạn sẽ thấy trình soạn code với file <code>lambda_function.py</code>.</li>
+</ol>
+<p>Thay code bằng:</p>
+<pre lang="py" file="lambda_function.py">
+import json
+import logging
+import os
+
+logger = logging.getLogger()
+logger.setLevel(logging.INFO)
+
+GREETING = os.environ.get("GREETING", "Xin chào")
+
+
+def lambda_handler(event, context):
+    logger.info("event nhận được: %s", json.dumps(event, ensure_ascii=False))
+    name = event.get("name", "bạn")
+    message = f"{GREETING}, {name}!"
+    return {"message": message, "request_id": context.aws_request_id}
+</pre>
+<ol class="steps" start="5">
+<li>Bấm <b>Deploy</b> (code trên Console không tự lưu, quên bấm Deploy là chạy code cũ).</li>
+<li>Bấm mũi tên cạnh nút <b>Test</b>, chọn <b>Configure test event</b>. Tên: <code>an</code>. Nội dung: <code>{"name": "An"}</code>. Lưu.</li>
+<li>Bấm <b>Test</b>. Khung kết quả hiện:</li>
+</ol>
+<pre lang="out" sim="1">
+Status: Succeeded
+Test Event Name: an
+
+Response:
+{
+  "message": "Xin chào, An!",
+  "request_id": "6c1b5a9e-0d2f-4c42-9d3e-1f2a3b4c5d6e"
+}
+
+Function Logs:
+START RequestId: 6c1b5a9e-0d2f-4c42-9d3e-1f2a3b4c5d6e Version: $LATEST
+[INFO]	2025-03-01T02:30:11.512Z	6c1b5a9e-...	event nhận được: {"name": "An"}
+END RequestId: 6c1b5a9e-0d2f-4c42-9d3e-1f2a3b4c5d6e
+REPORT RequestId: 6c1b5a9e-...	Duration: 1.87 ms	Billed Duration: 2 ms	Memory Size: 128 MB	Max Memory Used: 36 MB	Init Duration: 95.10 ms
+</pre>
+<h3>Đọc dòng REPORT</h3>
+<ul>
+<li><b>Duration</b>: thời gian chạy handler.</li>
+<li><b>Billed Duration</b>: thời gian bị tính tiền (làm tròn lên mili giây).</li>
+<li><b>Max Memory Used</b>: bộ nhớ dùng thật. Nếu sát Memory Size, tăng memory.</li>
+<li><b>Init Duration</b>: chỉ có khi cold start.</li>
+</ul>
+
+<h3>Biến môi trường, timeout, memory</h3>
+<ol class="steps">
+<li>Tab <b>Configuration</b>, mục <b>Environment variables</b>, Edit, thêm <code>GREETING</code> = <code>Chào buổi sáng</code>. Test lại.</li>
+<li>Mục <b>General configuration</b>, Edit: Memory <code>512</code> MB, Timeout <code>10</code> giây.</li>
+</ol>
+<aside class="warn"><p>Timeout mặc định là <b>3 giây</b>. Hàm đầu tiên kết nối RDS của bạn gần như chắc chắn sẽ vượt mức đó trong lần cold start. Luôn chỉnh timeout khi tạo hàm.</p></aside>
+
+<h3>Xem log trong CloudWatch</h3>
+<p>Tab <b>Monitor</b>, bấm <b>View CloudWatch logs</b>. Mỗi hàm có một <b>log group</b> tên <code>/aws/lambda/hello-python</code>. Mỗi môi trường thực thi ghi vào một <b>log stream</b> riêng. Request mới nhất thường ở stream trên cùng.</p>
+
+<h2>Cách 2: làm lại toàn bộ bằng AWS CLI từ PowerShell</h2>
+<p>Trong dự án thật, không ai sửa code trên Console. Code nằm trong Git, deploy bằng lệnh hoặc pipeline. Bước này giúp bạn hiểu những gì SAM / Amplify làm hộ ở phía sau.</p>
+<h3>Bước 1: tạo execution role</h3>
+<p>Role cần một <b>trust policy</b> cho phép dịch vụ Lambda "đội" role này:</p>
+<pre lang="json" file="trust.json">
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Effect": "Allow",
+      "Principal": { "Service": "lambda.amazonaws.com" },
+      "Action": "sts:AssumeRole"
+    }
+  ]
+}
+</pre>
+<pre lang="ps">
+mkdir hello-cli; cd hello-cli
+# (lưu nội dung trên vào trust.json trong thư mục này)
+$env:AWS_PROFILE = "ca-nhan"
+
+aws iam create-role --role-name hello-cli-role --assume-role-policy-document file://trust.json
+aws iam attach-role-policy --role-name hello-cli-role `
+  --policy-arn arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole
+
+$ROLE_ARN = aws iam get-role --role-name hello-cli-role --query Role.Arn --output text
+$ROLE_ARN
+</pre>
+<aside class="tip"><p>Trong PowerShell, dấu <code>`</code> (backtick) ở cuối dòng để viết tiếp lệnh ở dòng sau, giống dấu <code>\</code> trong bash. Truyền nội dung file JSON bằng <code>file://tên.json</code> để tránh rắc rối với dấu nháy kép trong PowerShell.</p></aside>
+
+<h3>Bước 2: viết code và đóng gói zip</h3>
+<pre lang="py" file="app.py">
+import json
+import os
+
+
+def handler(event, context):
+    name = (event or {}).get("name", "bạn")
+    return {"message": f"{os.environ.get('GREETING', 'Xin chào')}, {name}!"}
+</pre>
+<pre lang="ps">
+# Hàm chỉ có một file, không có thư viện ngoài: zip thẳng file đó
+Compress-Archive -Path app.py -DestinationPath function.zip -Force
+</pre>
+<aside class="warn"><p>Với hàm có thư mục con và thư viện, <code>Compress-Archive</code> của Windows PowerShell 5.1 có thể ghi đường dẫn bằng dấu <code>\</code>, Lambda (Linux) không nhận ra cấu trúc thư mục. Dùng <code>tar</code> (có sẵn trên Windows 10/11) hoặc script Python ở bài {{n:dong-goi}}.</p></aside>
+
+<h3>Bước 3: tạo hàm</h3>
+<pre lang="ps">
+aws lambda create-function `
+  --function-name hello-cli `
+  --runtime python3.13 `
+  --architectures arm64 `
+  --handler app.handler `
+  --role $ROLE_ARN `
+  --zip-file fileb://function.zip `
+  --timeout 10 --memory-size 512 `
+  --environment "Variables={GREETING=Chào từ CLI}"
+</pre>
+<p>Nếu báo lỗi <code>The role defined for the function cannot be assumed by Lambda</code>: role vừa tạo chưa kịp lan truyền trong IAM. Chờ 10 giây rồi chạy lại.</p>
+
+<h3>Bước 4: gọi thử</h3>
+<pre lang="ps">
+aws lambda invoke --function-name hello-cli `
+  --cli-binary-format raw-in-base64-out `
+  --payload '{\"name\": \"Bình\"}' out.json
+Get-Content out.json -Encoding utf8
+</pre>
+<pre lang="out" sim="1">
+PS C:\code\hello-cli> aws lambda invoke --function-name hello-cli --cli-binary-format raw-in-base64-out --payload '{\"name\": \"Bình\"}' out.json
+{
+    "StatusCode": 200,
+    "ExecutedVersion": "$LATEST"
+}
+PS C:\code\hello-cli> Get-Content out.json -Encoding utf8
+{"message": "Chào từ CLI, Bình!"}
+</pre>
+<aside class="tip"><p>Dấu nháy trong PowerShell rất phiền. Nếu <code>--payload</code> báo lỗi JSON, ghi payload ra file rồi dùng <code>--payload fileb://event.json</code>. Cách này luôn chạy đúng.</p></aside>
+<pre lang="ps">
+'{"name": "Chi"}' | Set-Content -Encoding ascii event.json
+aws lambda invoke --function-name hello-cli --payload fileb://event.json out.json
+</pre>
+
+<h3>Bước 5: sửa code và deploy lại</h3>
+<pre lang="ps">
+# sửa app.py xong
+Compress-Archive -Path app.py -DestinationPath function.zip -Force
+aws lambda update-function-code --function-name hello-cli --zip-file fileb://function.zip
+aws lambda wait function-updated --function-name hello-cli    # chờ cập nhật xong
+
+# đổi cấu hình
+aws lambda update-function-configuration --function-name hello-cli `
+  --environment "Variables={GREETING=Chào buổi tối}"
+</pre>
+<aside class="warn"><p><code>update-function-configuration</code> với <code>--environment</code> <b>thay toàn bộ</b> biến môi trường, không phải thêm một biến. Biến nào không ghi trong lệnh sẽ bị xoá. Nhiều người đã làm mất cấu hình production theo cách này.</p></aside>
+
+<h3>Bước 6: xem log ngay trong terminal</h3>
+<pre lang="ps">
+aws logs tail /aws/lambda/hello-cli --since 10m          # 10 phút gần nhất
+aws logs tail /aws/lambda/hello-cli --follow             # theo dõi liên tục, Ctrl+C để thoát
+aws logs tail /aws/lambda/hello-cli --since 1h --filter-pattern ERROR
+</pre>
+<pre lang="out" sim="1">
+2025-03-01T02:41:07.120000+00:00 2025/03/01/[$LATEST]a1b2c3 START RequestId: 0d9e... Version: $LATEST
+2025-03-01T02:41:07.125000+00:00 2025/03/01/[$LATEST]a1b2c3 END RequestId: 0d9e...
+2025-03-01T02:41:07.125000+00:00 2025/03/01/[$LATEST]a1b2c3 REPORT RequestId: 0d9e... Duration: 1.52 ms Billed Duration: 2 ms Memory Size: 512 MB Max Memory Used: 37 MB
+</pre>
+
+<h3>Bước 7: dọn dẹp</h3>
+<pre lang="ps">
+aws lambda delete-function --function-name hello-cli
+aws iam detach-role-policy --role-name hello-cli-role --policy-arn arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole
+aws iam delete-role --role-name hello-cli-role
+aws logs delete-log-group --log-group-name /aws/lambda/hello-cli
+</pre>
+
+<h2>Khi hàm ném exception</h2>
+<p>Thử sửa handler cho lỗi để biết lỗi trông như thế nào:</p>
+<pre lang="py">
+def handler(event, context):
+    return {"value": event["khong_co_khoa_nay"]}
+</pre>
+<pre lang="out" sim="1">
+{
+  "errorMessage": "'khong_co_khoa_nay'",
+  "errorType": "KeyError",
+  "requestId": "1a2b3c4d-...",
+  "stackTrace": [
+    "  File \"/var/task/app.py\", line 2, in handler\n    return {\"value\": event[\"khong_co_khoa_nay\"]}\n"
+  ]
+}
+</pre>
+<p>Code của bạn nằm ở <code>/var/task/</code> trên môi trường Lambda. Stack trace cho biết file và dòng lỗi, đọc từ dưới lên. Khi hàm được gọi qua API Gateway, client chỉ thấy <code>502</code> hoặc <code>500 Internal server error</code>, chi tiết chỉ có trong log.</p>
+
+<h2>Làm việc với hàm thật của dự án (chỉ đọc)</h2>
+<p>Những lệnh này an toàn để chạy trên tài khoản dev của công ty, giúp bạn hiểu hàm đang được cấu hình ra sao:</p>
+<pre lang="ps">
+$env:AWS_PROFILE = "duan-dev"
+aws lambda list-functions --query "Functions[].[FunctionName,Runtime,MemorySize,Timeout]" --output table
+aws lambda get-function-configuration --function-name TEN_HAM
+aws lambda get-function --function-name TEN_HAM --query Code.Location --output text   # link tải gói code hiện tại
+aws logs tail /aws/lambda/TEN_HAM --since 30m
+</pre>
+<aside class="real"><p>Lệnh <code>get-function</code> trả về link tải gói zip đang chạy thật. Rất hữu ích khi nghi ngờ "code trên Lambda khác code trong Git": tải về, giải nén, so sánh.</p></aside>
+
+<quiz q="Bạn sửa code trên Console, bấm Test nhưng kết quả vẫn như cũ. Vì sao?">
+- Lambda cache kết quả 5 phút
++ Chưa bấm Deploy nên Lambda vẫn chạy bản code cũ
+- Phải xoá hàm và tạo lại
+- Test event bị lỗi
+? Trình soạn code trên Console chỉ lưu bản nháp. Phải bấm Deploy thì code mới được cập nhật.
+</quiz>
+<quiz q="Hàm đang có 3 biến môi trường. Bạn chạy update-function-configuration --environment 'Variables={DEBUG=true}'. Kết quả?">
+- Thêm DEBUG, giữ 3 biến cũ
++ Chỉ còn đúng biến DEBUG, 3 biến cũ bị xoá
+- Lỗi vì thiếu biến
+- Không thay đổi gì
+? Tham số --environment thay toàn bộ tập biến. Muốn thêm một biến, hãy lấy danh sách hiện tại rồi gửi đủ cả cũ lẫn mới, hoặc sửa trong template / Console.
+</quiz>
+
+<details class="ex"><summary>Hàm tính tiền điện</summary>
+<p>Tạo hàm <code>tien-dien</code> bằng CLI. Event: <code>{"kwh": 250}</code>. Trả về số tiền theo bậc thang (đơn giản hoá): 50 kWh đầu 1.800 đ, 50 kWh tiếp 1.900 đ, phần còn lại 2.300 đ. Nếu thiếu <code>kwh</code> hoặc âm, trả <code>{"error": "..."}</code>. Gọi thử bằng <code>aws lambda invoke</code> với 3 event khác nhau và xem log.</p>
+<details class="sol"><summary>Lời giải</summary>
+<pre lang="py" file="app.py">
+BAC = [(50, 1800), (50, 1900), (None, 2300)]   # (số kWh của bậc, đơn giá). None = phần còn lại
+
+
+def handler(event, context):
+    kwh = (event or {}).get("kwh")
+    if not isinstance(kwh, (int, float)) or kwh < 0:
+        return {"error": "kwh phải là số không âm"}
+    con_lai, tong, chi_tiet = kwh, 0, []
+    for so_kwh, gia in BAC:
+        dung = con_lai if so_kwh is None else min(con_lai, so_kwh)
+        if dung <= 0:
+            break
+        tong += dung * gia
+        chi_tiet.append({"kwh": dung, "don_gia": gia})
+        con_lai -= dung
+    return {"kwh": kwh, "tong_tien": round(tong), "chi_tiet": chi_tiet}
+</pre>
+<pre lang="ps">
+Compress-Archive -Path app.py -DestinationPath function.zip -Force
+aws lambda create-function --function-name tien-dien --runtime python3.13 --architectures arm64 `
+  --handler app.handler --role $ROLE_ARN --zip-file fileb://function.zip
+'{"kwh": 250}' | Set-Content -Encoding ascii e1.json
+aws lambda invoke --function-name tien-dien --payload fileb://e1.json out.json; Get-Content out.json
+</pre>
+<pre lang="out" sim="1">
+{"kwh": 250, "tong_tien": 530000, "chi_tiet": [{"kwh": 50, "don_gia": 1800}, {"kwh": 50, "don_gia": 1900}, {"kwh": 150, "don_gia": 2300}]}
+</pre>
+</details>
+</details>

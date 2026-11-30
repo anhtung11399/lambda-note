@@ -1,0 +1,203 @@
+<h2>Region và tài khoản</h2>
+<p>AWS chia thế giới thành các <b>region</b> (vùng), mỗi region là một cụm trung tâm dữ liệu ở một thành phố: <code>ap-southeast-1</code> (Singapore), <code>ap-northeast-1</code> (Tokyo), <code>us-east-1</code> (Bắc Virginia)... Hầu hết tài nguyên (Lambda, RDS, Cognito, API Gateway) <b>thuộc về một region</b>. Bạn tạo Lambda ở Singapore thì lúc xem Console mà đang chọn Tokyo sẽ không thấy nó.</p>
+<aside class="warn"><p>Lỗi kinh điển của người mới: "Hàm của tôi biến mất!". Thật ra Console đang ở region khác. Luôn nhìn góc trên bên phải Console trước khi hoảng.</p></aside>
+<p>Một <b>tài khoản AWS</b> (account, mã 12 chữ số) là một ranh giới về tiền và quyền. Công ty thường có nhiều tài khoản: một cho dev, một cho staging, một cho production, quản lý chung bằng AWS Organizations. Đó là lý do bạn có thể cần đăng nhập vào nhiều tài khoản khác nhau.</p>
+
+<h2>IAM: ai được làm gì</h2>
+<p><b>IAM</b> (Identity and Access Management) quyết định ai được gọi API nào của AWS trên tài nguyên nào. Mọi thứ trong AWS, kể cả việc Lambda đọc Secrets Manager, đều đi qua IAM.</p>
+<table>
+<tr><th>Khái niệm</th><th>Là gì</th><th>Ví dụ</th></tr>
+<tr><td><b>IAM user</b></td><td>Một danh tính lâu dài, có mật khẩu và / hoặc access key</td><td>Cách cũ. Ngày nay công ty thường dùng SSO thay vì tạo user cho từng người</td></tr>
+<tr><td><b>IAM role</b></td><td>Một "chiếc mũ quyền" mà người hoặc dịch vụ đội lên tạm thời, nhận về thông tin đăng nhập tạm có hạn</td><td>Role của Lambda (execution role), role của developer khi đăng nhập SSO</td></tr>
+<tr><td><b>Policy</b></td><td>Tài liệu JSON liệt kê quyền được phép / bị cấm</td><td>Cho phép <code>secretsmanager:GetSecretValue</code> trên một secret</td></tr>
+<tr><td><b>IAM Identity Center</b> (SSO)</td><td>Đăng nhập một lần, chọn tài khoản và role muốn dùng</td><td>Trang đăng nhập dạng <code>https://ten-cong-ty.awsapps.com/start</code></td></tr>
+</table>
+<h3>Đọc một policy</h3>
+<pre lang="json" file="policy.json">
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Effect": "Allow",
+      "Action": ["secretsmanager:GetSecretValue"],
+      "Resource": "arn:aws:secretsmanager:ap-southeast-1:123456789012:secret:prod/app/db-AbCdEf"
+    },
+    {
+      "Effect": "Allow",
+      "Action": ["logs:CreateLogGroup", "logs:CreateLogStream", "logs:PutLogEvents"],
+      "Resource": "*"
+    }
+  ]
+}
+</pre>
+<ul>
+<li><b>Effect</b>: <code>Allow</code> hoặc <code>Deny</code>. Mặc định mọi thứ đều bị cấm. <code>Deny</code> tường minh thắng mọi <code>Allow</code>.</li>
+<li><b>Action</b>: tên API, dạng <code>dịch-vụ:TênHành-Động</code>. Có thể dùng <code>*</code> như <code>s3:Get*</code>.</li>
+<li><b>Resource</b>: ARN (Amazon Resource Name) của tài nguyên. ARN là "địa chỉ đầy đủ" của mọi thứ trong AWS: <code>arn:aws:dịch-vụ:region:tài-khoản:loại/tên</code>.</li>
+</ul>
+<aside class="real"><p>Khi Lambda báo lỗi <code>AccessDeniedException: User: arn:aws:sts::123456789012:assumed-role/my-fn-role-abc/my-fn is not authorized to perform: secretsmanager:GetSecretValue on resource: ...</code>, câu đó đọc là: role <code>my-fn-role-abc</code> (role của hàm) thiếu quyền <code>GetSecretValue</code> trên secret đó. Cách sửa: thêm statement vào policy của role, không phải sửa code.</p></aside>
+
+<h3>Execution role của Lambda</h3>
+<p>Mỗi hàm Lambda có một <b>execution role</b>. Code của bạn chạy với quyền của role đó. <code>boto3</code> (thư viện AWS cho Python) tự lấy thông tin đăng nhập tạm của role, bạn <b>không bao giờ</b> đặt access key trong code Lambda.</p>
+<fig type="flow" caption="Lambda gọi dịch vụ AWS khác bằng quyền của execution role">
+[go] Lambda / boto3
+-> thông tin đăng nhập tạm
+[ext] IAM role / my-fn-role
+-> kiểm policy
+[db] Secrets Manager / GetSecretValue
+</fig>
+
+<h2>Tài khoản thực hành cá nhân</h2>
+<p>Để thực hành an toàn, tạo một tài khoản AWS riêng (cần thẻ Visa / Mastercard). Ngay sau khi tạo:</p>
+<ol class="steps">
+<li><b>Bật MFA cho root user</b>: Console, góc phải, tên tài khoản, Security credentials, Assign MFA. Root user có toàn quyền, mất là mất hết.</li>
+<li><b>Tạo cảnh báo chi phí</b>: vào Billing and Cost Management, Budgets, Create budget, chọn template "Zero spend budget" hoặc "Monthly cost budget" 5 USD, nhập email. Bạn sẽ được báo ngay khi bắt đầu tốn tiền.</li>
+<li><b>Bật IAM Identity Center</b> và tạo một user cho chính bạn với permission set <code>AdministratorAccess</code>. Từ đây đăng nhập bằng user này thay cho root.</li>
+<li><b>Chọn một region</b> và dùng mãi: bài này dùng <code>ap-southeast-1</code> (Singapore, gần Việt Nam). Nếu dự án công ty dùng region khác, dùng theo công ty.</li>
+</ol>
+<aside class="warn"><p>Thứ dễ làm bạn tốn tiền nhất trong lộ trình này là <b>RDS</b> và <b>NAT Gateway</b> (khoảng 30 đến 45 USD mỗi tháng cho một NAT Gateway nếu để chạy). Làm xong bài thì xoá, hoặc dừng RDS. Bài {{n:vpc-rds}} chỉ cách tránh dùng NAT Gateway.</p></aside>
+
+<h2>Cài và cấu hình AWS CLI trên Windows</h2>
+<p>Nếu chưa cài ở bài trước:</p>
+<pre lang="ps">
+winget install -e --id Amazon.AWSCLI
+# đóng và mở lại PowerShell
+aws --version
+</pre>
+<h3>Cách 1 (khuyên dùng): đăng nhập SSO</h3>
+<p>Công ty dùng IAM Identity Center thì bạn sẽ nhận được <b>Start URL</b> (dạng <code>https://d-xxxxxxxxxx.awsapps.com/start</code>) và region của SSO. Cấu hình một lần:</p>
+<pre lang="ps">
+aws configure sso
+</pre>
+<pre lang="out" sim="1">
+PS C:\Users\ban> aws configure sso
+SSO session name (Recommended): congty
+SSO start URL [None]: https://d-9067xxxxxx.awsapps.com/start
+SSO region [None]: ap-southeast-1
+SSO registration scopes [sso:account:access]:
+Attempting to automatically open the SSO authorization page in your default browser.
+There are 3 AWS accounts available to you.
+> du-an-dev, ban@congty.com (111111111111)
+  du-an-staging, ban@congty.com (222222222222)
+  du-an-prod, ban@congty.com (333333333333)
+Using the account ID 111111111111
+The only role available to you is: DeveloperAccess
+Default client Region [None]: ap-southeast-1
+CLI default output format [None]: json
+CLI profile name [DeveloperAccess-111111111111]: duan-dev
+</pre>
+<p>Lặp lại cho các tài khoản khác (đặt tên profile <code>duan-staging</code>, <code>duan-prod</code>). Mỗi sáng, khi phiên hết hạn:</p>
+<pre lang="ps">
+aws sso login --sso-session congty
+</pre>
+<h3>Cách 2: access key (chỉ cho tài khoản cá nhân)</h3>
+<p>Nếu tài khoản không có SSO, tạo IAM user, tạo access key, rồi:</p>
+<pre lang="ps">
+aws configure --profile ca-nhan
+# AWS Access Key ID: AKIA...
+# AWS Secret Access Key: ...
+# Default region name: ap-southeast-1
+# Default output format: json
+</pre>
+<aside class="warn"><p>Access key là mật khẩu vĩnh viễn. Không commit vào Git, không gửi qua chat, không đặt trong code Lambda. Bot quét GitHub tìm key AWS trong vài phút sau khi bạn push và dùng nó để đào tiền ảo bằng tài khoản của bạn.</p></aside>
+
+<h3>File cấu hình nằm ở đâu</h3>
+<p>Trên Windows, cấu hình nằm ở <code>C:\Users\&lt;tên&gt;\.aws\config</code> và <code>credentials</code>. Mở ra xem để hiểu:</p>
+<pre lang="ini" file="C:\Users\ban\.aws\config">
+[sso-session congty]
+sso_start_url = https://d-9067xxxxxx.awsapps.com/start
+sso_region = ap-southeast-1
+sso_registration_scopes = sso:account:access
+
+[profile duan-dev]
+sso_session = congty
+sso_account_id = 111111111111
+sso_role_name = DeveloperAccess
+region = ap-southeast-1
+output = json
+
+[profile duan-prod]
+sso_session = congty
+sso_account_id = 333333333333
+sso_role_name = ReadOnlyAccess
+region = ap-southeast-1
+</pre>
+
+<h3>Chọn profile khi chạy lệnh</h3>
+<pre lang="ps">
+# Cách 1: thêm --profile vào từng lệnh
+aws lambda list-functions --profile duan-dev
+
+# Cách 2: đặt biến môi trường cho cả phiên PowerShell này
+$env:AWS_PROFILE = "duan-dev"
+aws lambda list-functions
+
+# Bỏ đặt
+Remove-Item Env:AWS_PROFILE
+</pre>
+<aside class="tip"><p>Biến <code>$env:AWS_PROFILE</code> cũng được boto3, SAM CLI, Amplify CLI và AWS Toolkit trong VS Code đọc. Đặt một lần ở đầu phiên làm việc là mọi công cụ dùng đúng tài khoản.</p></aside>
+
+<h2>Kiểm tra "tôi là ai"</h2>
+<p>Lệnh đầu tiên nên chạy mỗi khi nghi ngờ đang dùng nhầm tài khoản:</p>
+<pre lang="ps">
+aws sts get-caller-identity --profile duan-dev
+</pre>
+<pre lang="out" sim="1">
+{
+    "UserId": "AROAXXXXXXXXXXXXXXXXX:ban@congty.com",
+    "Account": "111111111111",
+    "Arn": "arn:aws:sts::111111111111:assumed-role/AWSReservedSSO_DeveloperAccess_abc123/ban@congty.com"
+}
+</pre>
+<p>Một vài lệnh đọc để làm quen (không thay đổi gì):</p>
+<pre lang="ps">
+aws lambda list-functions --query "Functions[].FunctionName" --output table
+aws rds describe-db-instances --query "DBInstances[].[DBInstanceIdentifier,Engine,DBInstanceStatus]" --output table
+aws cognito-idp list-user-pools --max-results 10
+aws apigateway get-rest-apis --query "items[].[name,id]" --output table
+</pre>
+<aside class="tip"><p><code>--query</code> dùng cú pháp JMESPath để lọc JSON, <code>--output table</code> in thành bảng dễ đọc. Trong PowerShell, bọc biểu thức bằng dấu nháy kép như trên để tránh lỗi.</p></aside>
+
+<h2>Những quyền cần xin khi vào dự án</h2>
+<p>Gửi danh sách này cho trưởng nhóm hoặc người quản lý AWS. Nói rõ bạn cần ở môi trường nào (thường chỉ dev là đủ để bắt đầu):</p>
+<table>
+<tr><th>Cần làm</th><th>Quyền / thứ cần có</th></tr>
+<tr><td>Đăng nhập Console và CLI</td><td>Tài khoản IAM Identity Center, Start URL, role developer ở tài khoản dev</td></tr>
+<tr><td>Xem và deploy Lambda</td><td>Quyền Lambda, CloudFormation (vì SAM / Amplify deploy qua CloudFormation), IAM PassRole</td></tr>
+<tr><td>Xem log</td><td>CloudWatch Logs đọc</td></tr>
+<tr><td>Kết nối database dev từ máy</td><td>Quyền SSM Session Manager trên máy bastion, tên secret chứa mật khẩu DB (bài {{n:rds-tu-windows}})</td></tr>
+<tr><td>Chạy Amplify</td><td>Quyền theo hướng dẫn của Amplify, tên app và môi trường (bài {{n:amplify-backend}})</td></tr>
+<tr><td>Code</td><td>Quyền repo Git, quy trình nhánh và review</td></tr>
+</table>
+
+<quiz q="Lambda báo AccessDeniedException khi gọi secretsmanager:GetSecretValue. Sửa ở đâu?">
+- Thêm access key vào biến môi trường của Lambda
++ Thêm quyền GetSecretValue trên secret đó vào execution role của Lambda
+- Đổi region của Lambda
+- Cài thêm thư viện boto3 mới hơn
+? Code Lambda chạy bằng quyền của execution role. Thiếu quyền thì bổ sung policy cho role. Không bao giờ đặt access key vào Lambda.
+</quiz>
+<quiz q="Bạn chạy aws lambda list-functions nhưng không thấy hàm mà đồng đội nói đã tạo. Nguyên nhân hay gặp nhất?">
+- AWS CLI bị lỗi
++ Đang dùng nhầm profile (tài khoản) hoặc nhầm region
+- Hàm Lambda bị ẩn với người mới
+- Phải dùng Console mới thấy
+? Chạy aws sts get-caller-identity để xem tài khoản, và kiểm tra region trong profile hoặc thêm --region.
+</quiz>
+
+<details class="ex"><summary>Chuẩn bị môi trường làm việc</summary>
+<ol>
+<li>Tạo tài khoản AWS cá nhân, bật MFA cho root, tạo budget 5 USD.</li>
+<li>Cấu hình hai profile: <code>ca-nhan</code> (tài khoản riêng) và <code>duan-dev</code> (tài khoản dev của công ty, nếu đã được cấp).</li>
+<li>Chạy <code>aws sts get-caller-identity</code> với từng profile và ghi lại mã tài khoản.</li>
+<li>Dùng <code>--query</code> liệt kê tên các hàm Lambda ở tài khoản dev của dự án.</li>
+</ol>
+<details class="sol"><summary>Gợi ý</summary>
+<pre lang="ps">
+aws sts get-caller-identity --profile ca-nhan --query Account --output text
+aws sts get-caller-identity --profile duan-dev --query Account --output text
+aws lambda list-functions --profile duan-dev --query "Functions[].[FunctionName,Runtime,LastModified]" --output table
+</pre>
+<p>Nếu lệnh với <code>duan-dev</code> báo "Error loading SSO Token: Token for congty does not exist", chạy <code>aws sso login --sso-session congty</code> rồi thử lại.</p>
+</details>
+</details>

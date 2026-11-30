@@ -1,0 +1,339 @@
+<h2>Cài Python và tạo môi trường ảo trên Windows</h2>
+<p>Lambda chạy Python ở các phiên bản cố định (<code>python3.10</code> tới <code>python3.13</code> và mới hơn khi AWS bổ sung). Hãy cài <b>đúng phiên bản mà dự án dùng</b> để tránh "chạy ở máy được, lên Lambda lỗi". Xem phiên bản trong Console (cột Runtime) hoặc trong template (<code>Runtime: python3.13</code>).</p>
+<pre lang="ps">
+winget install -e --id Python.Python.3.13
+py --list          # xem các bản Python đã cài
+py -3.13 --version
+</pre>
+<p>Trên Windows, lệnh <code>py</code> (Python Launcher) giúp chọn phiên bản. Lệnh <code>python</code> có thể mở Microsoft Store nếu chưa cài đúng cách, nên dùng <code>py</code> cho chắc.</p>
+
+<h3>venv: node_modules của Python</h3>
+<p>Mỗi dự án nên có môi trường ảo riêng (<b>venv</b>), chứa phiên bản Python và thư viện của dự án đó, không đụng tới dự án khác.</p>
+<pre lang="ps">
+mkdir hoc-lambda; cd hoc-lambda
+py -3.13 -m venv .venv            # tạo thư mục .venv
+.\.venv\Scripts\Activate.ps1      # kích hoạt
+python --version                  # giờ "python" là bản trong .venv
+pip install requests              # cài thư viện vào .venv
+pip freeze > requirements.txt     # ghi danh sách thư viện
+deactivate                        # thoát venv
+</pre>
+<pre lang="out" sim="1">
+PS C:\code\hoc-lambda> .\.venv\Scripts\Activate.ps1
+.\.venv\Scripts\Activate.ps1 : File C:\code\hoc-lambda\.venv\Scripts\Activate.ps1 cannot be loaded because running scripts is disabled on this system.
+</pre>
+<p>Lỗi trên gặp ở hầu hết máy Windows mới. Cho phép chạy script của chính bạn (chỉ cần một lần):</p>
+<pre lang="ps">
+Set-ExecutionPolicy -Scope CurrentUser RemoteSigned
+</pre>
+<pre lang="out" sim="1">
+PS C:\code\hoc-lambda> .\.venv\Scripts\Activate.ps1
+(.venv) PS C:\code\hoc-lambda> python --version
+Python 3.13.1
+</pre>
+<table>
+<tr><th>npm / Node</th><th>Python</th></tr>
+<tr><td><code>package.json</code> (dependencies)</td><td><code>requirements.txt</code> (hoặc <code>pyproject.toml</code>)</td></tr>
+<tr><td><code>node_modules/</code></td><td><code>.venv/</code></td></tr>
+<tr><td><code>npm install</code></td><td><code>pip install -r requirements.txt</code></td></tr>
+<tr><td><code>npm install lodash</code></td><td><code>pip install requests</code></td></tr>
+<tr><td><code>devDependencies</code></td><td>Thường tách file <code>requirements-dev.txt</code></td></tr>
+<tr><td><code>npx</code></td><td><code>python -m tên_module</code></td></tr>
+</table>
+<aside class="tip"><p>VS Code: bấm <code>Ctrl+Shift+P</code>, gõ "Python: Select Interpreter", chọn <code>.venv</code>. Từ đó terminal và tính năng gợi ý code dùng đúng môi trường. Thêm <code>.venv/</code> vào <code>.gitignore</code>.</p></aside>
+
+<h2>Cú pháp: thụt lề là cú pháp</h2>
+<p>Python không có dấu ngoặc nhọn. <b>Thụt lề</b> (4 dấu cách) quyết định khối code. Không có dấu chấm phẩy cuối dòng.</p>
+<pre lang="py" file="vidu.py">
+def phan_loai(diem: float) -> str:
+    if diem >= 8:
+        return "Giỏi"
+    elif diem >= 6.5:
+        return "Khá"
+    else:
+        return "Trung bình"
+
+
+for d in [9, 7, 5]:
+    print(d, phan_loai(d))
+</pre>
+<pre lang="out">
+$ python vidu.py
+9 Giỏi
+7 Khá
+5 Trung bình
+</pre>
+<table>
+<tr><th>TypeScript</th><th>Python</th></tr>
+<tr><td><code>const x = 1; let y = 2;</code></td><td><code>x = 1</code> (không có const / let, quy ước HẰNG SỐ viết hoa)</td></tr>
+<tr><td><code>true / false / null / undefined</code></td><td><code>True / False / None</code></td></tr>
+<tr><td><code>&amp;&amp; || !</code></td><td><code>and or not</code></td></tr>
+<tr><td><code>===</code></td><td><code>==</code> (so sánh giá trị), <code>is</code> (cùng một object, dùng cho <code>None</code>)</td></tr>
+<tr><td><code>`Xin chào ${ten}`</code></td><td><code>f"Xin chào {ten}"</code></td></tr>
+<tr><td><code>// chú thích</code></td><td><code># chú thích</code></td></tr>
+<tr><td><code>arr.length</code></td><td><code>len(arr)</code></td></tr>
+<tr><td><code>x ?? "mặc định"</code></td><td><code>x if x is not None else "mặc định"</code></td></tr>
+<tr><td><code>cond ? a : b</code></td><td><code>a if cond else b</code></td></tr>
+<tr><td><code>throw new Error("...")</code></td><td><code>raise ValueError("...")</code></td></tr>
+<tr><td><code>try / catch / finally</code></td><td><code>try / except / finally</code></td></tr>
+</table>
+
+<h2>Kiểu dữ liệu hay dùng</h2>
+<pre lang="py">
+so_nguyen = 42                 # int, không giới hạn độ lớn
+so_thuc = 3.14                 # float
+chuoi = "Xin chào"             # str, luôn là Unicode, tiếng Việt thoải mái
+dung_sai = True                # bool
+khong_co = None                # giống null
+
+danh_sach = [1, 2, 3]          # list: giống Array, sửa được
+bo = (10.5, 106.7)             # tuple: danh sách không sửa được
+tu_dien = {"id": 1, "ten": "An"}  # dict: giống object / Map
+tap_hop = {"admin", "user"}    # set: không trùng phần tử
+
+print(type(tu_dien), len(chuoi))
+</pre>
+<pre lang="out">
+$ python kieu.py
+<class 'dict'> 8
+</pre>
+
+<h3>Chuỗi</h3>
+<pre lang="py">
+ten = "  Nguyễn Văn An  "
+print(ten.strip())                   # bỏ khoảng trắng hai đầu
+print(ten.strip().lower())
+print("a,b,c".split(","))            # ['a', 'b', 'c']
+print("-".join(["2025", "01", "31"]))  # 2025-01-31
+print("api/tasks".startswith("api"))  # True
+print(f"Tổng: {1234567:,} đ")        # Tổng: 1,234,567 đ
+print(f"{3.14159:.2f}")              # 3.14
+s = "Lambda"
+print(s[0], s[-1], s[1:4])           # L a amb
+</pre>
+
+<h2>List và dict: thứ bạn dùng nhiều nhất</h2>
+<p>Event của Lambda là dict, kết quả từ database là list các dict, response là dict. Hãy thành thạo hai kiểu này.</p>
+<pre lang="py">
+tasks = [
+    {"id": 1, "title": "Viết API", "done": False, "points": 5},
+    {"id": 2, "title": "Viết test", "done": True, "points": 3},
+    {"id": 3, "title": "Deploy", "done": False, "points": 2},
+]
+
+# Lấy phần tử
+print(tasks[0]["title"])           # Viết API
+print(tasks[-1]["id"])             # 3 (phần tử cuối)
+
+# Thêm, xoá
+tasks.append({"id": 4, "title": "Review", "done": False, "points": 1})
+xoa = tasks.pop()                  # bỏ phần tử cuối và trả về nó
+
+# Duyệt
+for t in tasks:
+    print(t["id"], t["title"])
+
+# Duyệt kèm vị trí (như arr.forEach((t, i) => ...))
+for i, t in enumerate(tasks):
+    print(i, t["title"])
+</pre>
+<h3>List comprehension: map và filter của Python</h3>
+<pre lang="py">
+# TS: tasks.filter(t => !t.done).map(t => t.title)
+chua_xong = [t["title"] for t in tasks if not t["done"]]
+print(chua_xong)                   # ['Viết API', 'Deploy']
+
+# TS: tasks.reduce((s, t) => s + t.points, 0)
+tong = sum(t["points"] for t in tasks)
+print(tong)                        # 10
+
+# TS: tasks.some(t => t.done) / tasks.every(...)
+print(any(t["done"] for t in tasks), all(t["done"] for t in tasks))  # True False
+
+# TS: Object.fromEntries(tasks.map(t => [t.id, t]))
+theo_id = {t["id"]: t for t in tasks}
+print(theo_id[2]["title"])         # Viết test
+
+# Sắp xếp (TS: [...tasks].sort((a, b) => b.points - a.points))
+for t in sorted(tasks, key=lambda t: t["points"], reverse=True):
+    print(t["points"], t["title"])
+</pre>
+<h3>Đọc dict an toàn</h3>
+<p>Đây là chỗ người mới làm Lambda hay sai nhất. Truy cập khoá không tồn tại bằng <code>[]</code> sẽ ném <code>KeyError</code> và hàm Lambda trả 502.</p>
+<pre lang="py" mark="bad">
+event = {"queryStringParameters": None}
+page = event["queryStringParameters"]["page"]   # TypeError: 'NoneType' object is not subscriptable
+</pre>
+<pre lang="py" mark="good">
+params = event.get("queryStringParameters") or {}   # None hoặc thiếu khoá đều thành {}
+page = int(params.get("page", "1"))                  # mặc định "1"
+</pre>
+<ul>
+<li><code>d.get("k")</code> trả <code>None</code> nếu thiếu, <code>d.get("k", mặc_định)</code> trả giá trị mặc định.</li>
+<li><code>"k" in d</code> kiểm tra có khoá không.</li>
+<li><code>x or {}</code>: nếu <code>x</code> là <code>None</code> (hoặc rỗng) thì dùng <code>{}</code>. API Gateway gửi <code>None</code> chứ không gửi <code>{}</code> khi không có query, nên mẫu này dùng liên tục.</li>
+</ul>
+<pre lang="py">
+# Gộp dict (TS: {...a, ...b})
+mac_dinh = {"page": 1, "size": 20}
+yeu_cau = {"size": 50}
+cfg = {**mac_dinh, **yeu_cau}      # {'page': 1, 'size': 50}
+cfg2 = mac_dinh | yeu_cau          # cách viết mới, cùng kết quả
+
+# Destructuring (TS: const [a, b] = arr, const {x} = obj)
+lat, lng = (10.77, 106.70)
+first, *rest = [1, 2, 3, 4]        # first=1, rest=[2, 3, 4]
+</pre>
+
+<h2>Hàm</h2>
+<pre lang="py">
+def tao_task(title: str, points: int = 1, *, done: bool = False) -> dict:
+    """Docstring: mô tả hàm, hiện ra khi rê chuột trong VS Code."""
+    return {"title": title, "points": points, "done": done}
+
+
+print(tao_task("A"))
+print(tao_task("B", 3))
+print(tao_task("C", points=5, done=True))   # gọi theo tên tham số
+# tao_task("D", 1, True)  -> lỗi: done phải truyền theo tên vì đứng sau dấu *
+
+
+def log(*args, **kwargs):          # nhận số tham số tuỳ ý
+    print(args, kwargs)
+
+
+log(1, 2, user="an")               # (1, 2) {'user': 'an'}
+
+binh_phuong = lambda x: x * x      # hàm ẩn danh (chỉ một biểu thức)
+</pre>
+<aside class="warn"><p>Đừng dùng giá trị mặc định có thể thay đổi như <code>def f(items=[])</code>. List đó được tạo <b>một lần</b> và dùng chung cho mọi lần gọi. Viết <code>def f(items=None):</code> rồi <code>items = items or []</code>. Với Lambda, lỗi này càng nguy hiểm vì môi trường chạy được dùng lại giữa các request.</p></aside>
+
+<h2>Class</h2>
+<pre lang="py">
+class TaskService:
+    def __init__(self, repo):          # như constructor
+        self.repo = repo               # self giống this, phải viết tường minh
+
+    def complete(self, task_id: int) -> dict:
+        task = self.repo.get(task_id)
+        if task is None:
+            raise LookupError(f"Không có task {task_id}")
+        task["done"] = True
+        return task
+
+
+class MemoryRepo:
+    def __init__(self):
+        self._data = {1: {"id": 1, "done": False}}   # dấu _ = quy ước "riêng tư"
+
+    def get(self, task_id):
+        return self._data.get(task_id)
+
+
+svc = TaskService(MemoryRepo())
+print(svc.complete(1))
+</pre>
+<pre lang="out">
+$ python svc.py
+{'id': 1, 'done': True}
+</pre>
+<p>Python không có <code>private</code> thật. Tên bắt đầu bằng <code>_</code> nghĩa là "đừng dùng từ bên ngoài", mọi người tôn trọng quy ước đó.</p>
+
+<h2>Module, package và import</h2>
+<p>Mỗi file <code>.py</code> là một <b>module</b>. Thư mục chứa các module (thường kèm file <code>__init__.py</code>) là một <b>package</b>.</p>
+<pre lang="text" file="cấu trúc thư mục">
+task-api/
+├── app.py                 # handler Lambda
+├── services/
+│   ├── __init__.py        # có thể để trống
+│   └── task_service.py
+└── repositories/
+    ├── __init__.py
+    └── task_repo.py
+</pre>
+<pre lang="py" file="app.py">
+import json                                   # thư viện chuẩn
+from services.task_service import TaskService  # module của bạn
+from repositories import task_repo            # import cả module
+import datetime as dt                         # đặt tên ngắn khác
+</pre>
+<aside class="warn"><p>Đường dẫn import tính từ <b>thư mục gốc của gói deploy</b> (thư mục chứa <code>app.py</code>). Khi lên Lambda mà báo <code>Runtime.ImportModuleError: Unable to import module 'app': No module named 'services'</code>, thường là do bạn zip cả thư mục cha, làm <code>app.py</code> không nằm ở gốc file zip. Bài {{n:dong-goi}} nói kỹ.</p></aside>
+<h3><code>if __name__ == "__main__"</code></h3>
+<pre lang="py" file="app.py">
+def handler(event, context):
+    return {"statusCode": 200, "body": "ok"}
+
+
+if __name__ == "__main__":
+    # Chỉ chạy khi gõ "python app.py", không chạy khi Lambda import file này
+    print(handler({}, None))
+</pre>
+<p>Mẹo này giúp bạn thử nhanh handler ở máy mà không cần công cụ gì.</p>
+
+<h2>Đọc biến môi trường</h2>
+<pre lang="py">
+import os
+
+TABLE = os.environ["TABLE_NAME"]                 # bắt buộc phải có, thiếu thì lỗi ngay khi khởi động
+STAGE = os.environ.get("STAGE", "dev")           # không bắt buộc, có mặc định
+DEBUG = os.environ.get("DEBUG", "false").lower() == "true"   # biến môi trường luôn là chuỗi
+</pre>
+<pre lang="ps">
+# Đặt biến môi trường trong PowerShell để chạy thử ở máy
+$env:TABLE_NAME = "tasks"
+$env:DEBUG = "true"
+python app.py
+</pre>
+
+<quiz q="API Gateway gửi event với queryStringParameters là None khi URL không có query. Cách đọc tham số page an toàn là?">
+- event["queryStringParameters"]["page"]
+- event.get("queryStringParameters").get("page", "1")
++ (event.get("queryStringParameters") or {}).get("page", "1")
+- event.queryStringParameters?.page
+? Cách thứ hai vẫn lỗi vì None không có .get. Cách cuối biến None thành {} trước khi đọc. Python không có toán tử ?. như TypeScript.
+</quiz>
+<quiz q="Biểu thức nào tương đương tasks.filter(t => t.done).map(t => t.id) trong TypeScript?">
+- map(tasks, filter(done))
++ [t["id"] for t in tasks if t["done"]]
+- tasks.filter(lambda t: t["done"]).map(lambda t: t["id"])
+- [t["id"] if t["done"] for t in tasks]
+? List comprehension: [biểu_thức for phần_tử in danh_sách if điều_kiện]. List của Python không có method filter / map.
+</quiz>
+
+<details class="ex"><summary>Thống kê công việc</summary>
+<p>Cho danh sách:</p>
+<pre lang="py">
+tasks = [
+    {"id": 1, "owner": "an", "status": "todo", "points": 3},
+    {"id": 2, "owner": "binh", "status": "done", "points": 5},
+    {"id": 3, "owner": "an", "status": "done", "points": 2},
+    {"id": 4, "owner": "chi", "status": "doing", "points": 8},
+    {"id": 5, "owner": "an", "status": "doing", "points": 1},
+]
+</pre>
+<p>Viết hàm <code>thong_ke(tasks)</code> trả về dict gồm: tổng điểm, số task theo từng trạng thái, danh sách id task chưa xong của "an", người có tổng điểm cao nhất.</p>
+<details class="sol"><summary>Lời giải</summary>
+<pre lang="py">
+from collections import Counter, defaultdict
+
+
+def thong_ke(tasks):
+    diem_theo_nguoi = defaultdict(int)       # dict tự tạo giá trị 0 khi khoá chưa có
+    for t in tasks:
+        diem_theo_nguoi[t["owner"]] += t["points"]
+    return {
+        "tong_diem": sum(t["points"] for t in tasks),
+        "theo_trang_thai": dict(Counter(t["status"] for t in tasks)),
+        "an_chua_xong": [t["id"] for t in tasks if t["owner"] == "an" and t["status"] != "done"],
+        "nhieu_diem_nhat": max(diem_theo_nguoi, key=diem_theo_nguoi.get),
+    }
+
+
+print(thong_ke(tasks))
+</pre>
+<pre lang="out">
+$ python thongke.py
+{'tong_diem': 19, 'theo_trang_thai': {'todo': 1, 'done': 2, 'doing': 2}, 'an_chua_xong': [1, 5], 'nhieu_diem_nhat': 'chi'}
+</pre>
+</details>
+</details>

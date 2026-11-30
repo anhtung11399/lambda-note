@@ -1,0 +1,320 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Bài 02: Python nhanh cho người đã biết TypeScript · Lambda Python từ A đến Z</title>
+<meta name="description" content="Cài Python trên Windows, venv, pip, cú pháp, list / dict, hàm, class, module, đối chiếu từng thứ với TypeScript.">
+<meta name="theme-color" content="#EC7211">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+<script src="theme.js"></script>
+<script src="app.js" defer></script>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs><marker id="ar" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" class="mk"/></marker></defs></svg>
+<header class="top">
+  <button class="menu" type="button" aria-label="Mở danh sách bài"><span></span><span></span><span></span></button>
+  <a class="brand" href="index.html"><img src="favicon.svg" alt="" width="28" height="28">Lambda <b>Python</b></a>
+  <nav class="topnav"><a href="index.html#lo-trinh">Lộ trình</a><a href="lenh-hay-dung.html">Lệnh hay dùng</a><a href="loi-thuong-gap.html">Lỗi thường gặp</a><a href="thuat-ngu.html">Thuật ngữ</a></nav>
+  <button class="theme" type="button" aria-label="Đổi giao diện sáng / tối"><svg viewBox="0 0 24 24" width="20" height="20"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z" fill="currentColor"/></svg></button>
+</header>
+<div class="layout">
+  <aside class="side" aria-label="Danh sách bài">
+    <div class="prog"><div class="prog-t"><span>Tiến độ</span><b class="prog-n">0/27</b></div><div class="prog-b"><i></i></div></div>
+    <div class="sb-phase"><div class="sb-ph" style="--pc:#64748b"><span>Chặng 0</span> Khởi động</div><ol><li><a href="lo-trinh.html" data-slug="lo-trinh"><i class="dot"></i><span class="no">00</span><span class="tx">Serverless và kiến trúc dự án của bạn</span></a></li><li><a href="aws-nen-tang.html" data-slug="aws-nen-tang"><i class="dot"></i><span class="no">01</span><span class="tx">Tài khoản AWS, IAM và AWS CLI trên Windows</span></a></li></ol></div><div class="sb-phase"><div class="sb-ph" style="--pc:#3776ab"><span>Chặng 1</span> Python cho Lambda</div><ol><li><a href="python-co-ban.html" data-slug="python-co-ban" aria-current="page"><i class="dot"></i><span class="no">02</span><span class="tx">Python nhanh cho người đã biết TypeScript</span></a></li><li><a href="python-backend.html" data-slug="python-backend"><i class="dot"></i><span class="no">03</span><span class="tx">Python viết backend: typing, pydantic, lỗi, logging</span></a></li></ol></div><div class="sb-phase"><div class="sb-ph" style="--pc:#ec7211"><span>Chặng 2</span> Lambda và API</div><ol><li><a href="lambda-hoat-dong.html" data-slug="lambda-hoat-dong"><i class="dot"></i><span class="no">04</span><span class="tx">Lambda chạy thế nào</span></a></li><li><a href="ham-dau-tien.html" data-slug="ham-dau-tien"><i class="dot"></i><span class="no">05</span><span class="tx">Hàm Lambda đầu tiên: Console, CLI và log</span></a></li><li><a href="api-gateway.html" data-slug="api-gateway"><i class="dot"></i><span class="no">06</span><span class="tx">API Gateway + Lambda: từ request tới response</span></a></li><li><a href="to-chuc-code.html" data-slug="to-chuc-code"><i class="dot"></i><span class="no">07</span><span class="tx">Tổ chức code một API Lambda thật</span></a></li><li><a href="powertools.html" data-slug="powertools"><i class="dot"></i><span class="no">08</span><span class="tx">Powertools for AWS Lambda (Python)</span></a></li></ol></div><div class="sb-phase"><div class="sb-ph" style="--pc:#059669"><span>Chặng 3</span> Dữ liệu với RDS</div><ol><li><a href="vpc-rds.html" data-slug="vpc-rds"><i class="dot"></i><span class="no">09</span><span class="tx">Mạng cho RDS: VPC, security group, Lambda trong VPC</span></a></li><li><a href="python-postgres.html" data-slug="python-postgres"><i class="dot"></i><span class="no">10</span><span class="tx">Lambda nói chuyện với RDS: kết nối, truy vấn, transaction</span></a></li><li><a href="rds-tu-windows.html" data-slug="rds-tu-windows"><i class="dot"></i><span class="no">11</span><span class="tx">Kết nối RDS từ máy Windows</span></a></li><li><a href="migration-du-lieu.html" data-slug="migration-du-lieu"><i class="dot"></i><span class="no">12</span><span class="tx">Migration, dữ liệu mẫu và tối ưu truy vấn</span></a></li></ol></div><div class="sb-phase"><div class="sb-ph" style="--pc:#dc2626"><span>Chặng 4</span> Cognito và Angular</div><ol><li><a href="cognito.html" data-slug="cognito"><i class="dot"></i><span class="no">13</span><span class="tx">Cognito: user pool, token và nhóm</span></a></li><li><a href="phan-quyen-api.html" data-slug="phan-quyen-api"><i class="dot"></i><span class="no">14</span><span class="tx">Bảo vệ API: authorizer, claims và phân quyền</span></a></li><li><a href="angular-amplify.html" data-slug="angular-amplify"><i class="dot"></i><span class="no">15</span><span class="tx">Angular gọi API Lambda qua Amplify</span></a></li></ol></div><div class="sb-phase"><div class="sb-ph" style="--pc:#7c3aed"><span>Chặng 5</span> Đóng gói, deploy, vận hành</div><ol><li><a href="dong-goi.html" data-slug="dong-goi"><i class="dot"></i><span class="no">16</span><span class="tx">Đóng gói thư viện trên Windows: zip, layer, container</span></a></li><li><a href="sam.html" data-slug="sam"><i class="dot"></i><span class="no">17</span><span class="tx">Hạ tầng dạng code với AWS SAM</span></a></li><li><a href="amplify-backend.html" data-slug="amplify-backend"><i class="dot"></i><span class="no">18</span><span class="tx">Lambda Python trong dự án Amplify (Gen 1 và Gen 2)</span></a></li><li><a href="test.html" data-slug="test"><i class="dot"></i><span class="no">19</span><span class="tx">Test Lambda: pytest, moto, database thật, debug</span></a></li><li><a href="ci-cd.html" data-slug="ci-cd"><i class="dot"></i><span class="no">20</span><span class="tx">Nhiều môi trường và CI/CD</span></a></li><li><a href="giam-sat.html" data-slug="giam-sat"><i class="dot"></i><span class="no">21</span><span class="tx">Giám sát và gỡ lỗi production</span></a></li><li><a href="hieu-nang-chi-phi.html" data-slug="hieu-nang-chi-phi"><i class="dot"></i><span class="no">22</span><span class="tx">Hiệu năng và chi phí</span></a></li><li><a href="bat-dong-bo.html" data-slug="bat-dong-bo"><i class="dot"></i><span class="no">23</span><span class="tx">Việc chạy nền: SQS, EventBridge, S3, Step Functions</span></a></li><li><a href="bao-mat.html" data-slug="bao-mat"><i class="dot"></i><span class="no">24</span><span class="tx">Bảo mật cho API serverless</span></a></li></ol></div><div class="sb-phase"><div class="sb-ph" style="--pc:#0f766e"><span>Chặng 6</span> Dự án thật</div><ol><li><a href="du-an.html" data-slug="du-an"><i class="dot"></i><span class="no">25</span><span class="tx">Dự án: hệ thống &quot;Quản lý công việc&quot; từ A đến Z</span></a></li><li><a href="vao-du-an.html" data-slug="vao-du-an"><i class="dot"></i><span class="no">26</span><span class="tx">Ngày đầu vào dự án Amplify có sẵn</span></a></li></ol></div><div class="sb-phase"><div class="sb-ph" style="--pc:#64748b"><span>Tra cứu</span></div><ol><li><a href="lenh-hay-dung.html"><i class="dot plain"></i><span class="tx">Lệnh hay dùng hằng ngày</span></a></li><li><a href="loi-thuong-gap.html"><i class="dot plain"></i><span class="tx">Lỗi thường gặp và cách sửa</span></a></li><li><a href="thuat-ngu.html"><i class="dot plain"></i><span class="tx">Từ điển thuật ngữ serverless</span></a></li></ol></div>
+  </aside>
+  <div class="scrim"></div>
+  <main id="main"><article class="lesson" data-slug="python-co-ban">
+  <header class="l-head">
+    <div class="l-meta"><span class="ph" style="--pc:#3776ab">Chặng 1 · Python cho Lambda</span><span>Bài 02</span><span>60 phút đọc + làm bài</span></div>
+    <h1>Python nhanh cho người đã biết TypeScript</h1>
+    <p class="lead">Cài Python trên Windows, venv, pip, cú pháp, list / dict, hàm, class, module, đối chiếu từng thứ với TypeScript.</p>
+    <div class="goals"><b>Học xong bài này bạn sẽ:</b><ul><li>Cài Python và tạo venv trên Windows</li><li>Viết được hàm, class, xử lý list / dict thành thạo</li><li>Hiểu import và cấu trúc package Python</li></ul></div>
+  </header>
+  <div class="prose"><h2 id="cai-python-va-tao-moi-truong-ao-tren-windows"><a href="#cai-python-va-tao-moi-truong-ao-tren-windows" class="anchor" aria-hidden="true">#</a>Cài Python và tạo môi trường ảo trên Windows</h2>
+<p>Lambda chạy Python ở các phiên bản cố định (<code>python3.10</code> tới <code>python3.13</code> và mới hơn khi AWS bổ sung). Hãy cài <b>đúng phiên bản mà dự án dùng</b> để tránh "chạy ở máy được, lên Lambda lỗi". Xem phiên bản trong Console (cột Runtime) hoặc trong template (<code>Runtime: python3.13</code>).</p>
+<div class="code"><div class="code-h"><span>PowerShell (Windows)</span><button class="copy" type="button">Sao chép</button></div><pre><code><span class="k">winget</span> install -e --id Python.Python.<span class="n">3.13</span>
+<span class="k">py</span> --list          <span class="c"># xem các bản Python đã cài</span>
+<span class="k">py</span> -<span class="n">3.13</span> --version</code></pre></div>
+<p>Trên Windows, lệnh <code>py</code> (Python Launcher) giúp chọn phiên bản. Lệnh <code>python</code> có thể mở Microsoft Store nếu chưa cài đúng cách, nên dùng <code>py</code> cho chắc.</p>
+
+<h3>venv: node_modules của Python</h3>
+<p>Mỗi dự án nên có môi trường ảo riêng (<b>venv</b>), chứa phiên bản Python và thư viện của dự án đó, không đụng tới dự án khác.</p>
+<div class="code"><div class="code-h"><span>PowerShell (Windows)</span><button class="copy" type="button">Sao chép</button></div><pre><code><span class="k">mkdir</span> hoc-lambda; <span class="k">cd</span> hoc-lambda
+<span class="k">py</span> -<span class="n">3.13</span> -m venv .venv            <span class="c"># tạo thư mục .venv</span>
+.\.venv\Scripts\Activate.ps1      <span class="c"># kích hoạt</span>
+<span class="k">python</span> --version                  <span class="c"># giờ &quot;python&quot; là bản trong .venv</span>
+<span class="k">pip</span> install requests              <span class="c"># cài thư viện vào .venv</span>
+<span class="k">pip</span> freeze &gt; requirements.txt     <span class="c"># ghi danh sách thư viện</span>
+deactivate                        <span class="c"># thoát venv</span></code></pre></div>
+<div class="term sim" role="img" aria-label="Terminal — kết quả minh hoạ"><div class="term-h"><i></i><i></i><i></i><span>Terminal — kết quả minh hoạ</span><b class="term-sim">Mô phỏng</b></div><pre><span class="t-ps">PS C:\code\hoc-lambda&gt; </span><span class="t-c">.\.venv\Scripts\Activate.ps1</span>
+.\.venv\Scripts\Activate.ps1 : File C:\code\hoc-lambda\.venv\Scripts\Activate.ps1 cannot be loaded because running scripts is disabled on this system.</pre></div>
+<p>Lỗi trên gặp ở hầu hết máy Windows mới. Cho phép chạy script của chính bạn (chỉ cần một lần):</p>
+<div class="code"><div class="code-h"><span>PowerShell (Windows)</span><button class="copy" type="button">Sao chép</button></div><pre><code>Set-ExecutionPolicy -Scope CurrentUser RemoteSigned</code></pre></div>
+<div class="term sim" role="img" aria-label="Terminal — kết quả minh hoạ"><div class="term-h"><i></i><i></i><i></i><span>Terminal — kết quả minh hoạ</span><b class="term-sim">Mô phỏng</b></div><pre><span class="t-ps">PS C:\code\hoc-lambda&gt; </span><span class="t-c">.\.venv\Scripts\Activate.ps1</span>
+(.venv) PS C:\code\hoc-lambda&gt; python --version
+Python 3.13.1</pre></div>
+<table>
+<tr><th>npm / Node</th><th>Python</th></tr>
+<tr><td><code>package.json</code> (dependencies)</td><td><code>requirements.txt</code> (hoặc <code>pyproject.toml</code>)</td></tr>
+<tr><td><code>node_modules/</code></td><td><code>.venv/</code></td></tr>
+<tr><td><code>npm install</code></td><td><code>pip install -r requirements.txt</code></td></tr>
+<tr><td><code>npm install lodash</code></td><td><code>pip install requests</code></td></tr>
+<tr><td><code>devDependencies</code></td><td>Thường tách file <code>requirements-dev.txt</code></td></tr>
+<tr><td><code>npx</code></td><td><code>python -m tên_module</code></td></tr>
+</table>
+<aside class="tip"><p>VS Code: bấm <code>Ctrl+Shift+P</code>, gõ "Python: Select Interpreter", chọn <code>.venv</code>. Từ đó terminal và tính năng gợi ý code dùng đúng môi trường. Thêm <code>.venv/</code> vào <code>.gitignore</code>.</p></aside>
+
+<h2 id="cu-phap-thut-le-la-cu-phap"><a href="#cu-phap-thut-le-la-cu-phap" class="anchor" aria-hidden="true">#</a>Cú pháp: thụt lề là cú pháp</h2>
+<p>Python không có dấu ngoặc nhọn. <b>Thụt lề</b> (4 dấu cách) quyết định khối code. Không có dấu chấm phẩy cuối dòng.</p>
+<div class="code"><div class="code-h"><span>vidu.py</span><button class="copy" type="button">Sao chép</button></div><pre><code><span class="k">def</span> <span class="f">phan_loai</span>(diem: <span class="t">float</span>) -&gt; <span class="t">str</span>:
+    <span class="k">if</span> diem &gt;= <span class="n">8</span>:
+        <span class="k">return</span> <span class="s">&quot;Giỏi&quot;</span>
+    <span class="k">elif</span> diem &gt;= <span class="n">6.5</span>:
+        <span class="k">return</span> <span class="s">&quot;Khá&quot;</span>
+    <span class="k">else</span>:
+        <span class="k">return</span> <span class="s">&quot;Trung bình&quot;</span>
+
+
+<span class="k">for</span> d <span class="k">in</span> [<span class="n">9</span>, <span class="n">7</span>, <span class="n">5</span>]:
+    <span class="b">print</span>(d, <span class="f">phan_loai</span>(d))</code></pre></div>
+<div class="term" role="img" aria-label="Terminal — kết quả khi chạy"><div class="term-h"><i></i><i></i><i></i><span>Terminal — kết quả khi chạy</span></div><pre><span class="t-p">$</span> <span class="t-c">python vidu.py</span>
+9 Giỏi
+7 Khá
+5 Trung bình</pre></div>
+<table>
+<tr><th>TypeScript</th><th>Python</th></tr>
+<tr><td><code>const x = 1; let y = 2;</code></td><td><code>x = 1</code> (không có const / let, quy ước HẰNG SỐ viết hoa)</td></tr>
+<tr><td><code>true / false / null / undefined</code></td><td><code>True / False / None</code></td></tr>
+<tr><td><code>&amp;&amp; || !</code></td><td><code>and or not</code></td></tr>
+<tr><td><code>===</code></td><td><code>==</code> (so sánh giá trị), <code>is</code> (cùng một object, dùng cho <code>None</code>)</td></tr>
+<tr><td><code>`Xin chào ${ten}`</code></td><td><code>f"Xin chào {ten}"</code></td></tr>
+<tr><td><code>// chú thích</code></td><td><code># chú thích</code></td></tr>
+<tr><td><code>arr.length</code></td><td><code>len(arr)</code></td></tr>
+<tr><td><code>x ?? "mặc định"</code></td><td><code>x if x is not None else "mặc định"</code></td></tr>
+<tr><td><code>cond ? a : b</code></td><td><code>a if cond else b</code></td></tr>
+<tr><td><code>throw new Error("...")</code></td><td><code>raise ValueError("...")</code></td></tr>
+<tr><td><code>try / catch / finally</code></td><td><code>try / except / finally</code></td></tr>
+</table>
+
+<h2 id="kieu-du-lieu-hay-dung"><a href="#kieu-du-lieu-hay-dung" class="anchor" aria-hidden="true">#</a>Kiểu dữ liệu hay dùng</h2>
+<div class="code"><div class="code-h"><span>Python</span><button class="copy" type="button">Sao chép</button></div><pre><code>so_nguyen = <span class="n">42</span>                 <span class="c"># int, không giới hạn độ lớn</span>
+so_thuc = <span class="n">3.14</span>                 <span class="c"># float</span>
+chuoi = <span class="s">&quot;Xin chào&quot;</span>             <span class="c"># str, luôn là Unicode, tiếng Việt thoải mái</span>
+dung_sai = <span class="k">True</span>                <span class="c"># bool</span>
+khong_co = <span class="k">None</span>                <span class="c"># giống null</span>
+
+danh_sach = [<span class="n">1</span>, <span class="n">2</span>, <span class="n">3</span>]          <span class="c"># list: giống Array, sửa được</span>
+bo = (<span class="n">10.5</span>, <span class="n">106.7</span>)             <span class="c"># tuple: danh sách không sửa được</span>
+tu_dien = {<span class="s">&quot;id&quot;</span>: <span class="n">1</span>, <span class="s">&quot;ten&quot;</span>: <span class="s">&quot;An&quot;</span>}  <span class="c"># dict: giống object / Map</span>
+tap_hop = {<span class="s">&quot;admin&quot;</span>, <span class="s">&quot;user&quot;</span>}    <span class="c"># set: không trùng phần tử</span>
+
+<span class="b">print</span>(<span class="b">type</span>(tu_dien), <span class="b">len</span>(chuoi))</code></pre></div>
+<div class="term" role="img" aria-label="Terminal — kết quả khi chạy"><div class="term-h"><i></i><i></i><i></i><span>Terminal — kết quả khi chạy</span></div><pre><span class="t-p">$</span> <span class="t-c">python kieu.py</span>
+&lt;class 'dict'&gt; 8</pre></div>
+
+<h3>Chuỗi</h3>
+<div class="code"><div class="code-h"><span>Python</span><button class="copy" type="button">Sao chép</button></div><pre><code>ten = <span class="s">&quot;  Nguyễn Văn An  &quot;</span>
+<span class="b">print</span>(ten.<span class="f">strip</span>())                   <span class="c"># bỏ khoảng trắng hai đầu</span>
+<span class="b">print</span>(ten.<span class="f">strip</span>().<span class="f">lower</span>())
+<span class="b">print</span>(<span class="s">&quot;a,b,c&quot;</span>.<span class="f">split</span>(<span class="s">&quot;,&quot;</span>))            <span class="c"># ['a', 'b', 'c']</span>
+<span class="b">print</span>(<span class="s">&quot;-&quot;</span>.<span class="f">join</span>([<span class="s">&quot;2025&quot;</span>, <span class="s">&quot;01&quot;</span>, <span class="s">&quot;31&quot;</span>]))  <span class="c"># 2025-01-31</span>
+<span class="b">print</span>(<span class="s">&quot;api/tasks&quot;</span>.<span class="f">startswith</span>(<span class="s">&quot;api&quot;</span>))  <span class="c"># True</span>
+<span class="b">print</span>(<span class="s">f&quot;Tổng: {1234567:,} đ&quot;</span>)        <span class="c"># Tổng: 1,234,567 đ</span>
+<span class="b">print</span>(<span class="s">f&quot;{3.14159:.2f}&quot;</span>)              <span class="c"># 3.14</span>
+s = <span class="s">&quot;Lambda&quot;</span>
+<span class="b">print</span>(s[<span class="n">0</span>], s[-<span class="n">1</span>], s[<span class="n">1</span>:<span class="n">4</span>])           <span class="c"># L a amb</span></code></pre></div>
+
+<h2 id="list-va-dict-thu-ban-dung-nhieu-nhat"><a href="#list-va-dict-thu-ban-dung-nhieu-nhat" class="anchor" aria-hidden="true">#</a>List và dict: thứ bạn dùng nhiều nhất</h2>
+<p>Event của Lambda là dict, kết quả từ database là list các dict, response là dict. Hãy thành thạo hai kiểu này.</p>
+<div class="code"><div class="code-h"><span>Python</span><button class="copy" type="button">Sao chép</button></div><pre><code>tasks = [
+    {<span class="s">&quot;id&quot;</span>: <span class="n">1</span>, <span class="s">&quot;title&quot;</span>: <span class="s">&quot;Viết API&quot;</span>, <span class="s">&quot;done&quot;</span>: <span class="k">False</span>, <span class="s">&quot;points&quot;</span>: <span class="n">5</span>},
+    {<span class="s">&quot;id&quot;</span>: <span class="n">2</span>, <span class="s">&quot;title&quot;</span>: <span class="s">&quot;Viết test&quot;</span>, <span class="s">&quot;done&quot;</span>: <span class="k">True</span>, <span class="s">&quot;points&quot;</span>: <span class="n">3</span>},
+    {<span class="s">&quot;id&quot;</span>: <span class="n">3</span>, <span class="s">&quot;title&quot;</span>: <span class="s">&quot;Deploy&quot;</span>, <span class="s">&quot;done&quot;</span>: <span class="k">False</span>, <span class="s">&quot;points&quot;</span>: <span class="n">2</span>},
+]
+
+<span class="c"># Lấy phần tử</span>
+<span class="b">print</span>(tasks[<span class="n">0</span>][<span class="s">&quot;title&quot;</span>])           <span class="c"># Viết API</span>
+<span class="b">print</span>(tasks[-<span class="n">1</span>][<span class="s">&quot;id&quot;</span>])             <span class="c"># 3 (phần tử cuối)</span>
+
+<span class="c"># Thêm, xoá</span>
+tasks.<span class="f">append</span>({<span class="s">&quot;id&quot;</span>: <span class="n">4</span>, <span class="s">&quot;title&quot;</span>: <span class="s">&quot;Review&quot;</span>, <span class="s">&quot;done&quot;</span>: <span class="k">False</span>, <span class="s">&quot;points&quot;</span>: <span class="n">1</span>})
+xoa = tasks.<span class="f">pop</span>()                  <span class="c"># bỏ phần tử cuối và trả về nó</span>
+
+<span class="c"># Duyệt</span>
+<span class="k">for</span> t <span class="k">in</span> tasks:
+    <span class="b">print</span>(t[<span class="s">&quot;id&quot;</span>], t[<span class="s">&quot;title&quot;</span>])
+
+<span class="c"># Duyệt kèm vị trí (như arr.forEach((t, i) =&gt; ...))</span>
+<span class="k">for</span> i, t <span class="k">in</span> <span class="b">enumerate</span>(tasks):
+    <span class="b">print</span>(i, t[<span class="s">&quot;title&quot;</span>])</code></pre></div>
+<h3>List comprehension: map và filter của Python</h3>
+<div class="code"><div class="code-h"><span>Python</span><button class="copy" type="button">Sao chép</button></div><pre><code><span class="c"># TS: tasks.filter(t =&gt; !t.done).map(t =&gt; t.title)</span>
+chua_xong = [t[<span class="s">&quot;title&quot;</span>] <span class="k">for</span> t <span class="k">in</span> tasks <span class="k">if</span> <span class="k">not</span> t[<span class="s">&quot;done&quot;</span>]]
+<span class="b">print</span>(chua_xong)                   <span class="c"># ['Viết API', 'Deploy']</span>
+
+<span class="c"># TS: tasks.reduce((s, t) =&gt; s + t.points, 0)</span>
+tong = <span class="b">sum</span>(t[<span class="s">&quot;points&quot;</span>] <span class="k">for</span> t <span class="k">in</span> tasks)
+<span class="b">print</span>(tong)                        <span class="c"># 10</span>
+
+<span class="c"># TS: tasks.some(t =&gt; t.done) / tasks.every(...)</span>
+<span class="b">print</span>(<span class="b">any</span>(t[<span class="s">&quot;done&quot;</span>] <span class="k">for</span> t <span class="k">in</span> tasks), <span class="b">all</span>(t[<span class="s">&quot;done&quot;</span>] <span class="k">for</span> t <span class="k">in</span> tasks))  <span class="c"># True False</span>
+
+<span class="c"># TS: Object.fromEntries(tasks.map(t =&gt; [t.id, t]))</span>
+theo_id = {t[<span class="s">&quot;id&quot;</span>]: t <span class="k">for</span> t <span class="k">in</span> tasks}
+<span class="b">print</span>(theo_id[<span class="n">2</span>][<span class="s">&quot;title&quot;</span>])         <span class="c"># Viết test</span>
+
+<span class="c"># Sắp xếp (TS: [...tasks].sort((a, b) =&gt; b.points - a.points))</span>
+<span class="k">for</span> t <span class="k">in</span> <span class="b">sorted</span>(tasks, key=<span class="k">lambda</span> t: t[<span class="s">&quot;points&quot;</span>], reverse=<span class="k">True</span>):
+    <span class="b">print</span>(t[<span class="s">&quot;points&quot;</span>], t[<span class="s">&quot;title&quot;</span>])</code></pre></div>
+<h3>Đọc dict an toàn</h3>
+<p>Đây là chỗ người mới làm Lambda hay sai nhất. Truy cập khoá không tồn tại bằng <code>[]</code> sẽ ném <code>KeyError</code> và hàm Lambda trả 502.</p>
+<div class="code bad"><div class="code-h"><span>Python</span><span class="mark bad">Sai / nguy hiểm</span><button class="copy" type="button">Sao chép</button></div><pre><code>event = {<span class="s">&quot;queryStringParameters&quot;</span>: <span class="k">None</span>}
+page = event[<span class="s">&quot;queryStringParameters&quot;</span>][<span class="s">&quot;page&quot;</span>]   <span class="c"># TypeError: 'NoneType' object is not subscriptable</span></code></pre></div>
+<div class="code good"><div class="code-h"><span>Python</span><span class="mark good">Đúng / nên làm</span><button class="copy" type="button">Sao chép</button></div><pre><code>params = event.<span class="f">get</span>(<span class="s">&quot;queryStringParameters&quot;</span>) <span class="k">or</span> {}   <span class="c"># None hoặc thiếu khoá đều thành {}</span>
+page = <span class="t">int</span>(params.<span class="f">get</span>(<span class="s">&quot;page&quot;</span>, <span class="s">&quot;1&quot;</span>))                  <span class="c"># mặc định &quot;1&quot;</span></code></pre></div>
+<ul>
+<li><code>d.get("k")</code> trả <code>None</code> nếu thiếu, <code>d.get("k", mặc_định)</code> trả giá trị mặc định.</li>
+<li><code>"k" in d</code> kiểm tra có khoá không.</li>
+<li><code>x or {}</code>: nếu <code>x</code> là <code>None</code> (hoặc rỗng) thì dùng <code>{}</code>. API Gateway gửi <code>None</code> chứ không gửi <code>{}</code> khi không có query, nên mẫu này dùng liên tục.</li>
+</ul>
+<div class="code"><div class="code-h"><span>Python</span><button class="copy" type="button">Sao chép</button></div><pre><code><span class="c"># Gộp dict (TS: {...a, ...b})</span>
+mac_dinh = {<span class="s">&quot;page&quot;</span>: <span class="n">1</span>, <span class="s">&quot;size&quot;</span>: <span class="n">20</span>}
+yeu_cau = {<span class="s">&quot;size&quot;</span>: <span class="n">50</span>}
+cfg = {**mac_dinh, **yeu_cau}      <span class="c"># {'page': 1, 'size': 50}</span>
+cfg2 = mac_dinh | yeu_cau          <span class="c"># cách viết mới, cùng kết quả</span>
+
+<span class="c"># Destructuring (TS: const [a, b] = arr, const {x} = obj)</span>
+lat, lng = (<span class="n">10.77</span>, <span class="n">106.70</span>)
+first, *rest = [<span class="n">1</span>, <span class="n">2</span>, <span class="n">3</span>, <span class="n">4</span>]        <span class="c"># first=1, rest=[2, 3, 4]</span></code></pre></div>
+
+<h2 id="ham"><a href="#ham" class="anchor" aria-hidden="true">#</a>Hàm</h2>
+<div class="code"><div class="code-h"><span>Python</span><button class="copy" type="button">Sao chép</button></div><pre><code><span class="k">def</span> <span class="f">tao_task</span>(title: <span class="t">str</span>, points: <span class="t">int</span> = <span class="n">1</span>, *, done: <span class="t">bool</span> = <span class="k">False</span>) -&gt; <span class="t">dict</span>:
+    <span class="s">&quot;&quot;&quot;Docstring: mô tả hàm, hiện ra khi rê chuột trong VS Code.&quot;&quot;&quot;</span>
+    <span class="k">return</span> {<span class="s">&quot;title&quot;</span>: title, <span class="s">&quot;points&quot;</span>: points, <span class="s">&quot;done&quot;</span>: done}
+
+
+<span class="b">print</span>(<span class="f">tao_task</span>(<span class="s">&quot;A&quot;</span>))
+<span class="b">print</span>(<span class="f">tao_task</span>(<span class="s">&quot;B&quot;</span>, <span class="n">3</span>))
+<span class="b">print</span>(<span class="f">tao_task</span>(<span class="s">&quot;C&quot;</span>, points=<span class="n">5</span>, done=<span class="k">True</span>))   <span class="c"># gọi theo tên tham số</span>
+<span class="c"># tao_task(&quot;D&quot;, 1, True)  -&gt; lỗi: done phải truyền theo tên vì đứng sau dấu *</span>
+
+
+<span class="k">def</span> <span class="f">log</span>(*args, **kwargs):          <span class="c"># nhận số tham số tuỳ ý</span>
+    <span class="b">print</span>(args, kwargs)
+
+
+<span class="f">log</span>(<span class="n">1</span>, <span class="n">2</span>, user=<span class="s">&quot;an&quot;</span>)               <span class="c"># (1, 2) {'user': 'an'}</span>
+
+binh_phuong = <span class="k">lambda</span> x: x * x      <span class="c"># hàm ẩn danh (chỉ một biểu thức)</span></code></pre></div>
+<aside class="warn"><p>Đừng dùng giá trị mặc định có thể thay đổi như <code>def f(items=[])</code>. List đó được tạo <b>một lần</b> và dùng chung cho mọi lần gọi. Viết <code>def f(items=None):</code> rồi <code>items = items or []</code>. Với Lambda, lỗi này càng nguy hiểm vì môi trường chạy được dùng lại giữa các request.</p></aside>
+
+<h2 id="class"><a href="#class" class="anchor" aria-hidden="true">#</a>Class</h2>
+<div class="code"><div class="code-h"><span>Python</span><button class="copy" type="button">Sao chép</button></div><pre><code><span class="k">class</span> TaskService:
+    <span class="k">def</span> <span class="f">__init__</span>(<span class="b">self</span>, repo):          <span class="c"># như constructor</span>
+        <span class="b">self</span>.repo = repo               <span class="c"># self giống this, phải viết tường minh</span>
+
+    <span class="k">def</span> <span class="f">complete</span>(<span class="b">self</span>, task_id: <span class="t">int</span>) -&gt; <span class="t">dict</span>:
+        task = <span class="b">self</span>.repo.<span class="f">get</span>(task_id)
+        <span class="k">if</span> task <span class="k">is</span> <span class="k">None</span>:
+            <span class="k">raise</span> <span class="f">LookupError</span>(<span class="s">f&quot;Không có task {task_id}&quot;</span>)
+        task[<span class="s">&quot;done&quot;</span>] = <span class="k">True</span>
+        <span class="k">return</span> task
+
+
+<span class="k">class</span> MemoryRepo:
+    <span class="k">def</span> <span class="f">__init__</span>(<span class="b">self</span>):
+        <span class="b">self</span>._data = {<span class="n">1</span>: {<span class="s">&quot;id&quot;</span>: <span class="n">1</span>, <span class="s">&quot;done&quot;</span>: <span class="k">False</span>}}   <span class="c"># dấu _ = quy ước &quot;riêng tư&quot;</span>
+
+    <span class="k">def</span> <span class="f">get</span>(<span class="b">self</span>, task_id):
+        <span class="k">return</span> <span class="b">self</span>._data.<span class="f">get</span>(task_id)
+
+
+svc = <span class="f">TaskService</span>(<span class="f">MemoryRepo</span>())
+<span class="b">print</span>(svc.<span class="f">complete</span>(<span class="n">1</span>))</code></pre></div>
+<div class="term" role="img" aria-label="Terminal — kết quả khi chạy"><div class="term-h"><i></i><i></i><i></i><span>Terminal — kết quả khi chạy</span></div><pre><span class="t-p">$</span> <span class="t-c">python svc.py</span>
+{'id': 1, 'done': True}</pre></div>
+<p>Python không có <code>private</code> thật. Tên bắt đầu bằng <code>_</code> nghĩa là "đừng dùng từ bên ngoài", mọi người tôn trọng quy ước đó.</p>
+
+<h2 id="module-package-va-import"><a href="#module-package-va-import" class="anchor" aria-hidden="true">#</a>Module, package và import</h2>
+<p>Mỗi file <code>.py</code> là một <b>module</b>. Thư mục chứa các module (thường kèm file <code>__init__.py</code>) là một <b>package</b>.</p>
+<div class="code"><div class="code-h"><span>cấu trúc thư mục</span><button class="copy" type="button">Sao chép</button></div><pre><code>task-api/
+├── app.py                 # handler Lambda
+├── services/
+│   ├── __init__.py        # có thể để trống
+│   └── task_service.py
+└── repositories/
+    ├── __init__.py
+    └── task_repo.py</code></pre></div>
+<div class="code"><div class="code-h"><span>app.py</span><button class="copy" type="button">Sao chép</button></div><pre><code><span class="k">import</span> json                                   <span class="c"># thư viện chuẩn</span>
+<span class="k">from</span> services.task_service <span class="k">import</span> TaskService  <span class="c"># module của bạn</span>
+<span class="k">from</span> repositories <span class="k">import</span> task_repo            <span class="c"># import cả module</span>
+<span class="k">import</span> <span class="t">datetime</span> <span class="k">as</span> dt                         <span class="c"># đặt tên ngắn khác</span></code></pre></div>
+<aside class="warn"><p>Đường dẫn import tính từ <b>thư mục gốc của gói deploy</b> (thư mục chứa <code>app.py</code>). Khi lên Lambda mà báo <code>Runtime.ImportModuleError: Unable to import module 'app': No module named 'services'</code>, thường là do bạn zip cả thư mục cha, làm <code>app.py</code> không nằm ở gốc file zip. Bài 16 nói kỹ.</p></aside>
+<h3><code>if __name__ == "__main__"</code></h3>
+<div class="code"><div class="code-h"><span>app.py</span><button class="copy" type="button">Sao chép</button></div><pre><code><span class="k">def</span> <span class="f">handler</span>(event, context):
+    <span class="k">return</span> {<span class="s">&quot;statusCode&quot;</span>: <span class="n">200</span>, <span class="s">&quot;body&quot;</span>: <span class="s">&quot;ok&quot;</span>}
+
+
+<span class="k">if</span> __name__ == <span class="s">&quot;__main__&quot;</span>:
+    <span class="c"># Chỉ chạy khi gõ &quot;python app.py&quot;, không chạy khi Lambda import file này</span>
+    <span class="b">print</span>(<span class="f">handler</span>({}, <span class="k">None</span>))</code></pre></div>
+<p>Mẹo này giúp bạn thử nhanh handler ở máy mà không cần công cụ gì.</p>
+
+<h2 id="doc-bien-moi-truong"><a href="#doc-bien-moi-truong" class="anchor" aria-hidden="true">#</a>Đọc biến môi trường</h2>
+<div class="code"><div class="code-h"><span>Python</span><button class="copy" type="button">Sao chép</button></div><pre><code><span class="k">import</span> os
+
+TABLE = os.environ[<span class="s">&quot;TABLE_NAME&quot;</span>]                 <span class="c"># bắt buộc phải có, thiếu thì lỗi ngay khi khởi động</span>
+STAGE = os.environ.<span class="f">get</span>(<span class="s">&quot;STAGE&quot;</span>, <span class="s">&quot;dev&quot;</span>)           <span class="c"># không bắt buộc, có mặc định</span>
+DEBUG = os.environ.<span class="f">get</span>(<span class="s">&quot;DEBUG&quot;</span>, <span class="s">&quot;false&quot;</span>).<span class="f">lower</span>() == <span class="s">&quot;true&quot;</span>   <span class="c"># biến môi trường luôn là chuỗi</span></code></pre></div>
+<div class="code"><div class="code-h"><span>PowerShell (Windows)</span><button class="copy" type="button">Sao chép</button></div><pre><code><span class="c"># Đặt biến môi trường trong PowerShell để chạy thử ở máy</span>
+$env:TABLE_NAME = <span class="s">&quot;tasks&quot;</span>
+$env:DEBUG = <span class="s">&quot;true&quot;</span>
+<span class="k">python</span> app.<span class="k">py</span></code></pre></div>
+
+<div class="quiz"><p class="qq"><b>Câu hỏi nhanh.</b> API Gateway gửi event với queryStringParameters là None khi URL không có query. Cách đọc tham số page an toàn là?</p><div class="qo"><button type="button" class="opt">event["queryStringParameters"]["page"]</button><button type="button" class="opt">event.get("queryStringParameters").get("page", "1")</button><button type="button" class="opt" data-ok>(event.get("queryStringParameters") or {}).get("page", "1")</button><button type="button" class="opt">event.queryStringParameters?.page</button></div><p class="why" hidden>Cách thứ hai vẫn lỗi vì None không có .get. Cách cuối biến None thành {} trước khi đọc. Python không có toán tử ?. như TypeScript.</p></div>
+<div class="quiz"><p class="qq"><b>Câu hỏi nhanh.</b> Biểu thức nào tương đương tasks.filter(t => t.done).map(t => t.id) trong TypeScript?</p><div class="qo"><button type="button" class="opt">map(tasks, filter(done))</button><button type="button" class="opt" data-ok>[t["id"] for t in tasks if t["done"]]</button><button type="button" class="opt">tasks.filter(lambda t: t["done"]).map(lambda t: t["id"])</button><button type="button" class="opt">[t["id"] if t["done"] for t in tasks]</button></div><p class="why" hidden>List comprehension: [biểu_thức for phần_tử in danh_sách if điều_kiện]. List của Python không có method filter / map.</p></div>
+
+<details class="ex"><summary>Thống kê công việc</summary>
+<p>Cho danh sách:</p>
+<div class="code"><div class="code-h"><span>Python</span><button class="copy" type="button">Sao chép</button></div><pre><code>tasks = [
+    {<span class="s">&quot;id&quot;</span>: <span class="n">1</span>, <span class="s">&quot;owner&quot;</span>: <span class="s">&quot;an&quot;</span>, <span class="s">&quot;status&quot;</span>: <span class="s">&quot;todo&quot;</span>, <span class="s">&quot;points&quot;</span>: <span class="n">3</span>},
+    {<span class="s">&quot;id&quot;</span>: <span class="n">2</span>, <span class="s">&quot;owner&quot;</span>: <span class="s">&quot;binh&quot;</span>, <span class="s">&quot;status&quot;</span>: <span class="s">&quot;done&quot;</span>, <span class="s">&quot;points&quot;</span>: <span class="n">5</span>},
+    {<span class="s">&quot;id&quot;</span>: <span class="n">3</span>, <span class="s">&quot;owner&quot;</span>: <span class="s">&quot;an&quot;</span>, <span class="s">&quot;status&quot;</span>: <span class="s">&quot;done&quot;</span>, <span class="s">&quot;points&quot;</span>: <span class="n">2</span>},
+    {<span class="s">&quot;id&quot;</span>: <span class="n">4</span>, <span class="s">&quot;owner&quot;</span>: <span class="s">&quot;chi&quot;</span>, <span class="s">&quot;status&quot;</span>: <span class="s">&quot;doing&quot;</span>, <span class="s">&quot;points&quot;</span>: <span class="n">8</span>},
+    {<span class="s">&quot;id&quot;</span>: <span class="n">5</span>, <span class="s">&quot;owner&quot;</span>: <span class="s">&quot;an&quot;</span>, <span class="s">&quot;status&quot;</span>: <span class="s">&quot;doing&quot;</span>, <span class="s">&quot;points&quot;</span>: <span class="n">1</span>},
+]</code></pre></div>
+<p>Viết hàm <code>thong_ke(tasks)</code> trả về dict gồm: tổng điểm, số task theo từng trạng thái, danh sách id task chưa xong của "an", người có tổng điểm cao nhất.</p>
+<details class="sol"><summary>Lời giải</summary>
+<div class="code"><div class="code-h"><span>Python</span><button class="copy" type="button">Sao chép</button></div><pre><code><span class="k">from</span> collections <span class="k">import</span> Counter, defaultdict
+
+
+<span class="k">def</span> <span class="f">thong_ke</span>(tasks):
+    diem_theo_nguoi = <span class="f">defaultdict</span>(<span class="t">int</span>)       <span class="c"># dict tự tạo giá trị 0 khi khoá chưa có</span>
+    <span class="k">for</span> t <span class="k">in</span> tasks:
+        diem_theo_nguoi[t[<span class="s">&quot;owner&quot;</span>]] += t[<span class="s">&quot;points&quot;</span>]
+    <span class="k">return</span> {
+        <span class="s">&quot;tong_diem&quot;</span>: <span class="b">sum</span>(t[<span class="s">&quot;points&quot;</span>] <span class="k">for</span> t <span class="k">in</span> tasks),
+        <span class="s">&quot;theo_trang_thai&quot;</span>: <span class="t">dict</span>(<span class="f">Counter</span>(t[<span class="s">&quot;status&quot;</span>] <span class="k">for</span> t <span class="k">in</span> tasks)),
+        <span class="s">&quot;an_chua_xong&quot;</span>: [t[<span class="s">&quot;id&quot;</span>] <span class="k">for</span> t <span class="k">in</span> tasks <span class="k">if</span> t[<span class="s">&quot;owner&quot;</span>] == <span class="s">&quot;an&quot;</span> <span class="k">and</span> t[<span class="s">&quot;status&quot;</span>] != <span class="s">&quot;done&quot;</span>],
+        <span class="s">&quot;nhieu_diem_nhat&quot;</span>: <span class="b">max</span>(diem_theo_nguoi, key=diem_theo_nguoi.get),
+    }
+
+
+<span class="b">print</span>(<span class="f">thong_ke</span>(tasks))</code></pre></div>
+<div class="term" role="img" aria-label="Terminal — kết quả khi chạy"><div class="term-h"><i></i><i></i><i></i><span>Terminal — kết quả khi chạy</span></div><pre><span class="t-p">$</span> <span class="t-c">python thongke.py</span>
+{'tong_diem': 19, 'theo_trang_thai': {'todo': 1, 'done': 2, 'doing': 2}, 'an_chua_xong': [1, 5], 'nhieu_diem_nhat': 'chi'}</pre></div>
+</details>
+</details>
+</div>
+  <div class="done-box"><button class="done-btn" type="button" data-slug="python-co-ban">Đánh dấu đã học xong bài này</button></div>
+  <nav class="pn"><a class="prev" href="aws-nen-tang.html"><small>Bài trước</small>Tài khoản AWS, IAM và AWS CLI trên Windows</a><a class="next" href="python-backend.html"><small>Bài tiếp theo</small>Python viết backend: typing, pydantic, lỗi, logging</a></nav>
+</article></main>
+  <nav class="toc" aria-label="Trong bài này"><div class="toc-h">Trong bài này</div><a href="#cai-python-va-tao-moi-truong-ao-tren-windows">Cài Python và tạo môi trường ảo trên Windows</a><a href="#cu-phap-thut-le-la-cu-phap">Cú pháp: thụt lề là cú pháp</a><a href="#kieu-du-lieu-hay-dung">Kiểu dữ liệu hay dùng</a><a href="#list-va-dict-thu-ban-dung-nhieu-nhat">List và dict: thứ bạn dùng nhiều nhất</a><a href="#ham">Hàm</a><a href="#class">Class</a><a href="#module-package-va-import">Module, package và import</a><a href="#doc-bien-moi-truong">Đọc biến môi trường</a></nav>
+</div>
+</body>
+</html>

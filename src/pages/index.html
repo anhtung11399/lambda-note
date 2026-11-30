@@ -1,0 +1,79 @@
+<div class="home">
+<section class="hero">
+  <div>
+    <h1>Viết API bằng <em>Lambda Python</em>, từ dòng code đầu tiên tới production</h1>
+    <p class="lead">Lộ trình viết riêng cho người vừa vào một dự án serverless trên AWS: <b>Angular</b> ở frontend, <b>Amplify</b> để dựng và deploy, <b>Cognito</b> để đăng nhập, <b>API Gateway + Lambda (Python)</b> làm API, <b>RDS</b> lưu dữ liệu. Mỗi bài có sơ đồ, code chép chạy được, lệnh PowerShell cho máy Windows, và các thao tác thực tế bạn sẽ làm hằng ngày.</p>
+    <div class="stats">
+      <div><b>{{COUNT}}</b><span>bài học</span></div>
+      <div><b>~{{HOURS}} giờ</b><span>đọc và thực hành</span></div>
+      <div><b>1</b><span>hệ thống hoàn chỉnh tự dựng từ A đến Z</span></div>
+    </div>
+    <div class="cta"><a class="btn continue" href="lo-trinh.html">Bắt đầu từ bài 00</a><a class="btn ghost" href="vao-du-an.html">Cần làm task ngay? Đọc bài 26</a></div>
+  </div>
+  <figure class="dg" style="margin:0">
+    <svg viewBox="0 0 520 430" role="img" aria-label="Bản đồ 7 chặng học">
+      <path d="M60 50 H420 Q470 50 470 100 Q470 150 420 150 H100 Q50 150 50 200 Q50 250 100 250 H420 Q470 250 470 300 Q470 350 420 350 H120" class="ln" style="stroke-width:5;stroke-dasharray:2 10;stroke-linecap:round"/>
+      <g>
+        <circle cx="60" cy="50" r="22" fill="#64748b"/><text x="60" y="56" class="tw" text-anchor="middle">0</text>
+        <text x="92" y="38" class="tl" style="font-weight:700">Khởi động</text><text x="92" y="76" class="ts">Kiến trúc, AWS CLI</text>
+        <circle cx="300" cy="50" r="22" fill="#3776ab"/><text x="300" y="56" class="tw" text-anchor="middle">1</text>
+        <text x="330" y="38" class="tl" style="font-weight:700">Python</text><text x="330" y="80" class="ts">Đủ để viết backend</text>
+        <circle cx="400" cy="150" r="22" fill="#ec7211"/><text x="400" y="156" class="tw" text-anchor="middle">2</text>
+        <text x="300" y="138" class="tl" style="font-weight:700" text-anchor="end">Lambda và API</text><text x="300" y="180" class="ts" text-anchor="end">API Gateway, Powertools</text>
+        <circle cx="140" cy="150" r="22" fill="#059669"/><text x="140" y="156" class="tw" text-anchor="middle">3</text>
+        <text x="110" y="190" class="tl" style="font-weight:700">RDS</text><text x="110" y="208" class="ts">VPC, SQL, nối từ Windows</text>
+        <circle cx="260" cy="250" r="22" fill="#dc2626"/><text x="260" y="256" class="tw" text-anchor="middle">4</text>
+        <text x="290" y="238" class="tl" style="font-weight:700">Cognito, Angular</text><text x="290" y="282" class="ts">Đăng nhập, phân quyền</text>
+        <circle cx="430" cy="300" r="22" fill="#7c3aed"/><text x="430" y="306" class="tw" text-anchor="middle">5</text>
+        <text x="400" y="315" class="tl" style="font-weight:700" text-anchor="end">Deploy, vận hành</text><text x="400" y="333" class="ts" text-anchor="end">SAM, Amplify, CI/CD, giám sát</text>
+        <circle cx="120" cy="350" r="26" fill="#0f766e"/><text x="120" y="356" class="tw" text-anchor="middle">6</text>
+        <text x="156" y="380" class="tl" style="font-weight:700">Dự án thật</text><text x="156" y="398" class="ts">Từ A đến Z, vào dự án có sẵn</text>
+      </g>
+    </svg>
+  </figure>
+</section>
+
+<arch w="900" h="250" caption="Hệ thống bạn sẽ làm việc hằng ngày. Toàn bộ lộ trình xoay quanh sơ đồ này">
+group 10 10 880 230 cloud "AWS"
+group 560 40 320 190 vpc "VPC (mạng riêng)"
+node ng 70 120 angular "Angular" "Amplify Hosting"
+node cog 210 50 cognito "Cognito" "đăng nhập, JWT"
+node api 250 160 apigw "API Gateway" "kiểm token"
+node fn 420 160 lambda "Lambda" "Python"
+node prx 640 160 proxy "RDS Proxy"
+node db 800 160 rds "RDS" "PostgreSQL / MySQL"
+node sm 420 50 secrets "Secrets" "mật khẩu DB"
+edge ng cog "1. đăng nhập" route=vh
+edge ng api "2. gọi API + token"
+edge api fn "3. event"
+edge fn prx "4. SQL"
+edge prx db ""
+edge fn sm "" route=v dash
+</arch>
+
+<h2 id="lo-trinh">Lộ trình</h2>
+<p>Học theo thứ tự. Mỗi chặng dựa trên chặng trước. Tiến độ được lưu trên trình duyệt của bạn: bấm "Đánh dấu đã học xong" ở cuối mỗi bài.</p>
+<aside class="tip"><p><b>Đã vào dự án và cần làm task ngay?</b> Đọc bài 00 để nắm bức tranh, bài 26 "Ngày đầu vào dự án" để biết cần xin gì và mở file nào, rồi quay lại học theo thứ tự. Khi gặp lỗi, tra trang <a href="loi-thuong-gap.html">Lỗi thường gặp</a>.</p></aside>
+{{PHASES}}
+
+<h2>Cách học để làm được dự án</h2>
+<div class="how">
+  <div><b>Có một tài khoản AWS để nghịch</b><p>Đừng thử nghiệm trên tài khoản công ty. Tạo một tài khoản cá nhân, bật cảnh báo chi phí, mọi bài trong lộ trình đều nằm gọn trong free tier hoặc vài đô la.</p></div>
+  <div><b>Gõ lại, đừng chép</b><p>Mỗi đoạn code hãy tự gõ và chạy. Lỗi thụt lề, quên import, sai tên biến môi trường: đó chính là lúc bạn học.</p></div>
+  <div><b>Mở song song dự án công ty</b><p>Học xong một bài, mở code dự án tìm chỗ tương ứng. Bài 06 xong thì tìm handler đọc event. Bài 14 xong thì tìm chỗ đọc claims.</p></div>
+  <div><b>Đọc log trước, hỏi sau</b><p>90% lỗi Lambda nằm sẵn trong CloudWatch Logs. Thói quen mở log đầu tiên sẽ giúp bạn tự gỡ được hầu hết sự cố.</p></div>
+  <div><b>Làm bài tập trước khi xem lời giải</b><p>Bí 15 phút mới mở lời giải. Mở rồi thì đóng lại và tự viết lại từ đầu.</p></div>
+  <div><b>Khoảng 1 đến 2 giờ mỗi ngày</b><p>Khoảng 4 đến 6 tuần là đủ để tự tin nhận task API trong dự án, và hiểu vì sao hệ thống được dựng như vậy.</p></div>
+</div>
+
+<h2>Tài liệu chính thức nên đánh dấu</h2>
+<ul>
+  <li><a href="https://docs.aws.amazon.com/lambda/latest/dg/lambda-python.html" target="_blank" rel="noopener">AWS Lambda Developer Guide: Python</a>: handler, context, đóng gói, log.</li>
+  <li><a href="https://docs.powertools.aws.dev/lambda/python/latest/" target="_blank" rel="noopener">Powertools for AWS Lambda (Python)</a>: bộ thư viện chuẩn cho Lambda Python.</li>
+  <li><a href="https://docs.aws.amazon.com/serverless-application-model/latest/developerguide/what-is-sam.html" target="_blank" rel="noopener">AWS SAM Developer Guide</a>: template, build, deploy, chạy ở máy.</li>
+  <li><a href="https://docs.amplify.aws/angular/" target="_blank" rel="noopener">Amplify Docs cho Angular</a> (Gen 2) và <a href="https://docs.amplify.aws/gen1/angular/" target="_blank" rel="noopener">Amplify Gen 1</a>.</li>
+  <li><a href="https://docs.aws.amazon.com/cognito/latest/developerguide/cognito-user-pools.html" target="_blank" rel="noopener">Cognito User Pools</a> và <a href="https://docs.aws.amazon.com/apigateway/latest/developerguide/welcome.html" target="_blank" rel="noopener">API Gateway Developer Guide</a>.</li>
+  <li><a href="https://serverlessland.com/patterns" target="_blank" rel="noopener">Serverless Land Patterns</a>: hàng trăm mẫu kiến trúc có sẵn template.</li>
+  <li><a href="https://docs.aws.amazon.com/lambda/latest/dg/gettingstarted-limits.html" target="_blank" rel="noopener">Lambda quotas</a>: giới hạn hiện tại, AWS thay đổi theo thời gian nên luôn kiểm tra ở đây.</li>
+</ul>
+</div>

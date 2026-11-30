@@ -1,0 +1,386 @@
+<h2>Type hints: TypeScript nhẹ của Python</h2>
+<p>Python là ngôn ngữ kiểu động, nhưng bạn có thể ghi chú kiểu. Python <b>không kiểm tra</b> chúng khi chạy, nhưng VS Code (Pylance) và công cụ như <code>mypy</code> sẽ báo lỗi sớm, giống TypeScript.</p>
+<pre lang="py">
+from typing import Any, Literal, TypedDict
+
+def tinh_tong(gia: list[float], giam: float | None = None) -> float:
+    tong = sum(gia)
+    return tong - giam if giam is not None else tong
+
+
+Status = Literal["todo", "doing", "done"]        # TS: type Status = 'todo' | 'doing' | 'done'
+
+
+class TaskDict(TypedDict):                       # TS: interface TaskDict { ... }
+    id: int
+    title: str
+    status: Status
+
+
+LambdaEvent = dict[str, Any]                     # bí danh kiểu
+</pre>
+<table>
+<tr><th>TypeScript</th><th>Python</th></tr>
+<tr><td><code>string, number, boolean</code></td><td><code>str, int / float, bool</code></td></tr>
+<tr><td><code>string[]</code></td><td><code>list[str]</code></td></tr>
+<tr><td><code>Record&lt;string, number&gt;</code></td><td><code>dict[str, int]</code></td></tr>
+<tr><td><code>string | null</code></td><td><code>str | None</code></td></tr>
+<tr><td><code>any</code></td><td><code>Any</code></td></tr>
+<tr><td><code>(x: number) =&gt; string</code></td><td><code>Callable[[int], str]</code></td></tr>
+</table>
+
+<h2>dataclass: object dữ liệu gọn gàng</h2>
+<pre lang="py">
+from dataclasses import dataclass, field, asdict
+from datetime import datetime, timezone
+
+
+@dataclass
+class Task:
+    id: int
+    title: str
+    owner_id: str
+    done: bool = False
+    tags: list[str] = field(default_factory=list)      # mặc định list rỗng, mỗi object một list riêng
+    created_at: datetime = field(default_factory=lambda: datetime.now(timezone.utc))
+
+
+t = Task(id=1, title="Viết API", owner_id="u-1")
+print(t)
+print(asdict(t)["title"])
+</pre>
+<pre lang="out" sim="1">
+$ python dc.py
+Task(id=1, title='Viết API', owner_id='u-1', done=False, tags=[], created_at=datetime.datetime(2025, 3, 1, 2, 15, 4, 120391, tzinfo=datetime.timezone.utc))
+Viết API
+</pre>
+<p><code>@dataclass</code> tự sinh <code>__init__</code>, <code>__repr__</code>, <code>__eq__</code>. Dùng cho object trong service, repository.</p>
+
+<h2>pydantic: kiểm tra dữ liệu đầu vào</h2>
+<p>Body request từ Angular là chuỗi JSON. Bạn không được tin nó: thiếu trường, sai kiểu, chuỗi rỗng, số âm... <b>pydantic</b> là thư viện kiểm tra dữ liệu phổ biến nhất của Python (FastAPI và Powertools đều dùng nó).</p>
+<pre lang="ps">
+pip install "pydantic>=2"
+</pre>
+<pre lang="py" file="schemas.py">
+from datetime import date
+from typing import Literal
+
+from pydantic import BaseModel, Field, ValidationError, field_validator
+
+
+class TaskCreate(BaseModel):
+    title: str = Field(min_length=1, max_length=200)
+    description: str | None = Field(default=None, max_length=5000)
+    priority: Literal["low", "medium", "high"] = "medium"
+    due_date: date | None = None
+    points: int = Field(default=1, ge=1, le=100)
+
+    @field_validator("title")
+    @classmethod
+    def bo_khoang_trang(cls, v: str) -> str:
+        v = v.strip()
+        if not v:
+            raise ValueError("title không được để trống")
+        return v
+
+
+# Dữ liệu đúng: chuỗi ngày được tự chuyển thành date
+ok = TaskCreate.model_validate_json('{"title": "  Viết API ", "due_date": "2025-12-31"}')
+print(ok.title, ok.due_date, ok.priority)
+print(ok.model_dump(mode="json"))
+
+# Dữ liệu sai
+try:
+    TaskCreate.model_validate({"title": "", "priority": "urgent", "points": 0})
+except ValidationError as e:
+    for err in e.errors():
+        print(err["loc"], err["msg"])
+</pre>
+<pre lang="out" sim="1">
+$ python schemas.py
+Viết API 2025-12-31 medium
+{'title': 'Viết API', 'description': None, 'priority': 'medium', 'due_date': '2025-12-31', 'points': 1}
+('title',) String should have at least 1 character
+('priority',) Input should be 'low', 'medium' or 'high'
+('points',) Input should be greater than or equal to 1
+</pre>
+<aside class="fe"><p>pydantic giống <b>Zod</b> bên TypeScript, hoặc Validators của Angular Reactive Forms, nhưng ở phía server. Frontend kiểm tra để người dùng thấy lỗi sớm. Backend kiểm tra vì ai cũng có thể gọi API trực tiếp bằng curl, bỏ qua frontend.</p></aside>
+<aside class="warn"><p>pydantic v2 có phần lõi viết bằng Rust (<code>pydantic-core</code>), tức là có file nhị phân phụ thuộc hệ điều hành. Cài trên Windows rồi zip lên Lambda sẽ lỗi. Bài {{n:dong-goi}} chỉ cách cài đúng bản Linux.</p></aside>
+
+<h2>JSON</h2>
+<pre lang="py">
+import json
+
+body = '{"title": "Học Lambda", "done": false, "tags": ["aws"]}'
+data = json.loads(body)          # chuỗi JSON -> dict   (TS: JSON.parse)
+print(data["done"])               # False
+
+out = json.dumps(data, ensure_ascii=False)   # dict -> chuỗi JSON (TS: JSON.stringify)
+print(out)
+</pre>
+<pre lang="out">
+$ python js.py
+False
+{"title": "Học Lambda", "done": false, "tags": ["aws"]}
+</pre>
+<p>Mặc định <code>json.dumps</code> viết tiếng Việt thành <code>ọ</code>. Vẫn đúng JSON, trình duyệt vẫn đọc được, nhưng thêm <code>ensure_ascii=False</code> thì log dễ đọc hơn.</p>
+<h3>Lỗi kinh điển: Object of type X is not JSON serializable</h3>
+<pre lang="py" mark="bad">
+from datetime import datetime
+from decimal import Decimal
+
+row = {"id": 1, "price": Decimal("199000.00"), "created_at": datetime(2025, 3, 1, 9, 0)}
+json.dumps(row)
+# TypeError: Object of type Decimal is not JSON serializable
+</pre>
+<p>Driver database trả về <code>Decimal</code> cho cột <code>NUMERIC</code>, <code>datetime</code> cho cột thời gian, <code>UUID</code> cho cột uuid. <code>json.dumps</code> không biết chuyển chúng. Viết một hàm chuyển dùng chung:</p>
+<pre lang="py" file="utils/jsonx.py" mark="good">
+import json
+from datetime import date, datetime
+from decimal import Decimal
+from uuid import UUID
+
+
+def _default(o):
+    if isinstance(o, (datetime, date)):
+        return o.isoformat()
+    if isinstance(o, Decimal):
+        # Tiền: trả chuỗi để không mất chính xác. Số lượng nguyên: trả int
+        return int(o) if o == o.to_integral_value() else str(o)
+    if isinstance(o, UUID):
+        return str(o)
+    if isinstance(o, set):
+        return list(o)
+    raise TypeError(f"Không chuyển được {type(o).__name__} sang JSON")
+
+
+def dumps(data) -> str:
+    return json.dumps(data, default=_default, ensure_ascii=False)
+</pre>
+
+<h2>Ngày giờ và múi giờ</h2>
+<p>Lambda chạy ở múi giờ <b>UTC</b>, dù region là Singapore. Người dùng ở Việt Nam là UTC+7. Không cẩn thận là báo cáo "hôm nay" bị lệch 7 tiếng.</p>
+<pre lang="py">
+from datetime import datetime, timedelta, timezone
+from zoneinfo import ZoneInfo
+
+VN = ZoneInfo("Asia/Ho_Chi_Minh")
+
+now_utc = datetime.now(timezone.utc)          # luôn dùng giờ có múi giờ (aware)
+print(now_utc.isoformat())                    # 2025-03-01T02:15:04.120391+00:00
+print(now_utc.astimezone(VN).isoformat())     # 2025-03-01T09:15:04.120391+07:00
+
+# Đầu ngày hôm nay theo giờ Việt Nam, đổi sang UTC để truy vấn DB
+dau_ngay_vn = datetime.now(VN).replace(hour=0, minute=0, second=0, microsecond=0)
+print(dau_ngay_vn.astimezone(timezone.utc))   # 2025-02-28 17:00:00+00:00
+
+# Đọc chuỗi ISO từ Angular (new Date().toISOString() trả dạng ...Z)
+d = datetime.fromisoformat("2025-03-01T02:15:04.120Z")
+print(d + timedelta(days=7))
+</pre>
+<aside class="prod"><p>Quy tắc: lưu thời gian trong DB bằng UTC (<code>timestamptz</code> ở PostgreSQL), API trả chuỗi ISO 8601 có múi giờ, <b>frontend</b> đổi sang giờ địa phương để hiển thị. Không dùng <code>datetime.now()</code> không có múi giờ (naive) trong code backend.</p></aside>
+
+<h2>Tiền: dùng Decimal, không dùng float</h2>
+<pre lang="py">
+print(0.1 + 0.2)                    # 0.30000000000000004
+
+from decimal import Decimal, ROUND_HALF_UP
+gia = Decimal("19.99")              # tạo từ CHUỖI, không tạo từ float
+sl = 3
+tong = (gia * sl).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+print(tong)                         # 59.97
+</pre>
+<p>Với tiền Việt Nam không có phần lẻ, cách đơn giản nhất là lưu <b>số nguyên đồng</b> (<code>BIGINT</code>) và dùng <code>int</code> trong Python.</p>
+
+<h2>Exception: ném và bắt lỗi</h2>
+<pre lang="py">
+class AppError(Exception):
+    """Lỗi nghiệp vụ, có mã HTTP đi kèm."""
+    status = 400
+    code = "BAD_REQUEST"
+
+    def __init__(self, message: str):
+        super().__init__(message)
+        self.message = message
+
+
+class NotFound(AppError):
+    status = 404
+    code = "NOT_FOUND"
+
+
+class Forbidden(AppError):
+    status = 403
+    code = "FORBIDDEN"
+
+
+def lay_task(task_id: int, user_id: str) -> dict:
+    task = {"id": 1, "owner_id": "u-1"} if task_id == 1 else None
+    if task is None:
+        raise NotFound(f"Không có task {task_id}")
+    if task["owner_id"] != user_id:
+        raise Forbidden("Không phải task của bạn")
+    return task
+
+
+for tid, uid in [(1, "u-1"), (2, "u-1"), (1, "u-2")]:
+    try:
+        print("OK", lay_task(tid, uid))
+    except AppError as e:              # bắt mọi lỗi con của AppError
+        print(e.status, e.code, e.message)
+    finally:
+        pass                           # luôn chạy, dùng để dọn dẹp
+</pre>
+<pre lang="out">
+$ python loi.py
+OK {'id': 1, 'owner_id': 'u-1'}
+404 NOT_FOUND Không có task 2
+403 FORBIDDEN Không phải task của bạn
+</pre>
+<p>Mẫu này (một cây exception có <code>status</code>) sẽ được dùng ở bài {{n:to-chuc-code}}: service ném <code>NotFound</code>, một chỗ duy nhất ở tầng handler đổi nó thành response 404.</p>
+<aside class="warn"><p>Không bao giờ viết <code>except: pass</code> hay <code>except Exception: pass</code>. Lỗi bị nuốt mất, API trả 200 với dữ liệu sai, và bạn không có dòng log nào để tìm nguyên nhân.</p></aside>
+
+<h2>Logging</h2>
+<p>Trong Lambda, mọi thứ in ra stdout đều vào CloudWatch Logs. <code>print</code> dùng được nhưng nên dùng <code>logging</code> để có mức độ (INFO, ERROR...) và lọc được.</p>
+<pre lang="py">
+import logging
+
+logger = logging.getLogger()
+logger.setLevel(logging.INFO)        # trong Lambda, root logger đã được cấu hình sẵn handler
+
+
+def handler(event, context):
+    logger.info("Nhận request %s %s", event.get("httpMethod"), event.get("path"))
+    try:
+        1 / 0
+    except ZeroDivisionError:
+        logger.exception("Tính toán thất bại")   # tự kèm stack trace
+    return {"statusCode": 200, "body": "ok"}
+</pre>
+<p>Bài {{n:powertools}} thay thế đoạn này bằng Logger của Powertools: log dạng JSON, có request id, tìm kiếm cực nhanh.</p>
+
+<h2>Decorator: cú pháp <code>@</code> bạn sẽ thấy khắp nơi</h2>
+<p>Decorator là hàm nhận một hàm và trả về hàm mới "bọc" lấy hàm cũ. Powertools dùng rất nhiều: <code>@app.get("/tasks")</code>, <code>@logger.inject_lambda_context</code>, <code>@tracer.capture_lambda_handler</code>.</p>
+<pre lang="py">
+import functools
+import time
+
+
+def do_thoi_gian(fn):
+    @functools.wraps(fn)                 # giữ tên và docstring của hàm gốc
+    def boc(*args, **kwargs):
+        bat_dau = time.perf_counter()
+        try:
+            return fn(*args, **kwargs)
+        finally:
+            print(f"{fn.__name__} mất {(time.perf_counter() - bat_dau) * 1000:.1f} ms")
+    return boc
+
+
+@do_thoi_gian                            # tương đương: cham = do_thoi_gian(cham)
+def cham():
+    time.sleep(0.2)
+    return "xong"
+
+
+print(cham())
+</pre>
+<pre lang="out" sim="1">
+$ python deco.py
+cham mất 200.3 ms
+xong
+</pre>
+<aside class="fe"><p>Giống decorator <code>@Component</code>, <code>@Injectable</code> của Angular về cú pháp, nhưng decorator Python đơn giản hơn: chỉ là hàm bọc hàm.</p></aside>
+<h3>Decorator có tham số (cách router hoạt động)</h3>
+<pre lang="py">
+ROUTES = {}
+
+
+def route(method: str, path: str):
+    def dang_ky(fn):
+        ROUTES[(method, path)] = fn
+        return fn
+    return dang_ky
+
+
+@route("GET", "/tasks")
+def list_tasks():
+    return ["task 1"]
+
+
+print(ROUTES[("GET", "/tasks")]())   # ['task 1']
+</pre>
+<p>Đó chính là ý tưởng phía sau <code>@app.get("/tasks")</code> của Powertools và Flask.</p>
+
+<h2>Context manager: <code>with</code></h2>
+<p><code>with</code> đảm bảo tài nguyên được đóng / dọn dẹp kể cả khi có lỗi. Bạn sẽ dùng nó cho kết nối và transaction database.</p>
+<pre lang="py">
+with open("data.json", encoding="utf-8") as f:   # file tự đóng khi ra khỏi khối
+    data = f.read()
+
+# Với psycopg (bài 10): transaction tự commit nếu khối chạy xong, tự rollback nếu có exception
+# with conn.transaction():
+#     cur.execute("UPDATE accounts SET balance = balance - 100 WHERE id = 1")
+#     cur.execute("UPDATE accounts SET balance = balance + 100 WHERE id = 2")
+</pre>
+
+<quiz q="Hàm trả về một dòng từ database có cột price kiểu NUMERIC. json.dumps báo 'Object of type Decimal is not JSON serializable'. Cách xử lý đúng?">
+- Đổi cột price thành FLOAT trong database
++ Truyền default= cho json.dumps để chuyển Decimal thành chuỗi hoặc số phù hợp
+- Bọc json.dumps trong try / except và trả body rỗng
+- Dùng str(row) thay cho json.dumps
+? Đổi sang float làm mất độ chính xác của tiền. Cách đúng là dạy json.dumps cách chuyển Decimal, datetime, UUID bằng tham số default.
+</quiz>
+<quiz q="Lambda chạy ở region Singapore. datetime.now() (không có múi giờ) trả về giờ nào?">
+- Giờ Singapore (UTC+8)
+- Giờ Việt Nam (UTC+7)
++ Giờ UTC, vì môi trường Lambda đặt múi giờ UTC
+- Ngẫu nhiên theo máy chủ
+? Môi trường Lambda dùng UTC. Hãy luôn dùng datetime.now(timezone.utc) cho rõ ràng và đổi sang Asia/Ho_Chi_Minh khi cần tính theo ngày Việt Nam.
+</quiz>
+
+<details class="ex"><summary>Schema cho API tạo đơn hàng</summary>
+<p>Viết model pydantic <code>OrderCreate</code> cho body:</p>
+<pre lang="json">
+{ "customer_name": "An", "phone": "0901234567", "items": [{"product_id": 3, "quantity": 2}], "note": "giao giờ hành chính" }
+</pre>
+<ul>
+<li><code>customer_name</code>: 1 đến 100 ký tự, tự bỏ khoảng trắng hai đầu.</li>
+<li><code>phone</code>: 10 chữ số, bắt đầu bằng 0.</li>
+<li><code>items</code>: ít nhất 1 phần tử, <code>quantity</code> từ 1 đến 99, không trùng <code>product_id</code>.</li>
+<li><code>note</code>: không bắt buộc, tối đa 500 ký tự.</li>
+</ul>
+<details class="sol"><summary>Lời giải</summary>
+<pre lang="py">
+from pydantic import BaseModel, Field, field_validator
+
+
+class OrderItem(BaseModel):
+    product_id: int = Field(gt=0)
+    quantity: int = Field(ge=1, le=99)
+
+
+class OrderCreate(BaseModel):
+    customer_name: str = Field(min_length=1, max_length=100)
+    phone: str = Field(pattern=r"^0\d{9}$")
+    items: list[OrderItem] = Field(min_length=1)
+    note: str | None = Field(default=None, max_length=500)
+
+    @field_validator("customer_name")
+    @classmethod
+    def strip_name(cls, v: str) -> str:
+        v = v.strip()
+        if not v:
+            raise ValueError("Tên không được để trống")
+        return v
+
+    @field_validator("items")
+    @classmethod
+    def khong_trung(cls, items: list[OrderItem]) -> list[OrderItem]:
+        ids = [i.product_id for i in items]
+        if len(ids) != len(set(ids)):
+            raise ValueError("Sản phẩm bị trùng")
+        return items
+</pre>
+</details>
+</details>

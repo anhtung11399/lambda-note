@@ -1,0 +1,377 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Bài 03: Python viết backend: typing, pydantic, lỗi, logging · Lambda Python từ A đến Z</title>
+<meta name="description" content="Type hints, dataclass, pydantic để kiểm tra dữ liệu vào, JSON, datetime và múi giờ, Decimal cho tiền, exception, logging, decorator, context manager.">
+<meta name="theme-color" content="#EC7211">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+<script src="theme.js"></script>
+<script src="app.js" defer></script>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs><marker id="ar" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" class="mk"/></marker></defs></svg>
+<header class="top">
+  <button class="menu" type="button" aria-label="Mở danh sách bài"><span></span><span></span><span></span></button>
+  <a class="brand" href="index.html"><img src="favicon.svg" alt="" width="28" height="28">Lambda <b>Python</b></a>
+  <nav class="topnav"><a href="index.html#lo-trinh">Lộ trình</a><a href="lenh-hay-dung.html">Lệnh hay dùng</a><a href="loi-thuong-gap.html">Lỗi thường gặp</a><a href="thuat-ngu.html">Thuật ngữ</a></nav>
+  <button class="theme" type="button" aria-label="Đổi giao diện sáng / tối"><svg viewBox="0 0 24 24" width="20" height="20"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z" fill="currentColor"/></svg></button>
+</header>
+<div class="layout">
+  <aside class="side" aria-label="Danh sách bài">
+    <div class="prog"><div class="prog-t"><span>Tiến độ</span><b class="prog-n">0/27</b></div><div class="prog-b"><i></i></div></div>
+    <div class="sb-phase"><div class="sb-ph" style="--pc:#64748b"><span>Chặng 0</span> Khởi động</div><ol><li><a href="lo-trinh.html" data-slug="lo-trinh"><i class="dot"></i><span class="no">00</span><span class="tx">Serverless và kiến trúc dự án của bạn</span></a></li><li><a href="aws-nen-tang.html" data-slug="aws-nen-tang"><i class="dot"></i><span class="no">01</span><span class="tx">Tài khoản AWS, IAM và AWS CLI trên Windows</span></a></li></ol></div><div class="sb-phase"><div class="sb-ph" style="--pc:#3776ab"><span>Chặng 1</span> Python cho Lambda</div><ol><li><a href="python-co-ban.html" data-slug="python-co-ban"><i class="dot"></i><span class="no">02</span><span class="tx">Python nhanh cho người đã biết TypeScript</span></a></li><li><a href="python-backend.html" data-slug="python-backend" aria-current="page"><i class="dot"></i><span class="no">03</span><span class="tx">Python viết backend: typing, pydantic, lỗi, logging</span></a></li></ol></div><div class="sb-phase"><div class="sb-ph" style="--pc:#ec7211"><span>Chặng 2</span> Lambda và API</div><ol><li><a href="lambda-hoat-dong.html" data-slug="lambda-hoat-dong"><i class="dot"></i><span class="no">04</span><span class="tx">Lambda chạy thế nào</span></a></li><li><a href="ham-dau-tien.html" data-slug="ham-dau-tien"><i class="dot"></i><span class="no">05</span><span class="tx">Hàm Lambda đầu tiên: Console, CLI và log</span></a></li><li><a href="api-gateway.html" data-slug="api-gateway"><i class="dot"></i><span class="no">06</span><span class="tx">API Gateway + Lambda: từ request tới response</span></a></li><li><a href="to-chuc-code.html" data-slug="to-chuc-code"><i class="dot"></i><span class="no">07</span><span class="tx">Tổ chức code một API Lambda thật</span></a></li><li><a href="powertools.html" data-slug="powertools"><i class="dot"></i><span class="no">08</span><span class="tx">Powertools for AWS Lambda (Python)</span></a></li></ol></div><div class="sb-phase"><div class="sb-ph" style="--pc:#059669"><span>Chặng 3</span> Dữ liệu với RDS</div><ol><li><a href="vpc-rds.html" data-slug="vpc-rds"><i class="dot"></i><span class="no">09</span><span class="tx">Mạng cho RDS: VPC, security group, Lambda trong VPC</span></a></li><li><a href="python-postgres.html" data-slug="python-postgres"><i class="dot"></i><span class="no">10</span><span class="tx">Lambda nói chuyện với RDS: kết nối, truy vấn, transaction</span></a></li><li><a href="rds-tu-windows.html" data-slug="rds-tu-windows"><i class="dot"></i><span class="no">11</span><span class="tx">Kết nối RDS từ máy Windows</span></a></li><li><a href="migration-du-lieu.html" data-slug="migration-du-lieu"><i class="dot"></i><span class="no">12</span><span class="tx">Migration, dữ liệu mẫu và tối ưu truy vấn</span></a></li></ol></div><div class="sb-phase"><div class="sb-ph" style="--pc:#dc2626"><span>Chặng 4</span> Cognito và Angular</div><ol><li><a href="cognito.html" data-slug="cognito"><i class="dot"></i><span class="no">13</span><span class="tx">Cognito: user pool, token và nhóm</span></a></li><li><a href="phan-quyen-api.html" data-slug="phan-quyen-api"><i class="dot"></i><span class="no">14</span><span class="tx">Bảo vệ API: authorizer, claims và phân quyền</span></a></li><li><a href="angular-amplify.html" data-slug="angular-amplify"><i class="dot"></i><span class="no">15</span><span class="tx">Angular gọi API Lambda qua Amplify</span></a></li></ol></div><div class="sb-phase"><div class="sb-ph" style="--pc:#7c3aed"><span>Chặng 5</span> Đóng gói, deploy, vận hành</div><ol><li><a href="dong-goi.html" data-slug="dong-goi"><i class="dot"></i><span class="no">16</span><span class="tx">Đóng gói thư viện trên Windows: zip, layer, container</span></a></li><li><a href="sam.html" data-slug="sam"><i class="dot"></i><span class="no">17</span><span class="tx">Hạ tầng dạng code với AWS SAM</span></a></li><li><a href="amplify-backend.html" data-slug="amplify-backend"><i class="dot"></i><span class="no">18</span><span class="tx">Lambda Python trong dự án Amplify (Gen 1 và Gen 2)</span></a></li><li><a href="test.html" data-slug="test"><i class="dot"></i><span class="no">19</span><span class="tx">Test Lambda: pytest, moto, database thật, debug</span></a></li><li><a href="ci-cd.html" data-slug="ci-cd"><i class="dot"></i><span class="no">20</span><span class="tx">Nhiều môi trường và CI/CD</span></a></li><li><a href="giam-sat.html" data-slug="giam-sat"><i class="dot"></i><span class="no">21</span><span class="tx">Giám sát và gỡ lỗi production</span></a></li><li><a href="hieu-nang-chi-phi.html" data-slug="hieu-nang-chi-phi"><i class="dot"></i><span class="no">22</span><span class="tx">Hiệu năng và chi phí</span></a></li><li><a href="bat-dong-bo.html" data-slug="bat-dong-bo"><i class="dot"></i><span class="no">23</span><span class="tx">Việc chạy nền: SQS, EventBridge, S3, Step Functions</span></a></li><li><a href="bao-mat.html" data-slug="bao-mat"><i class="dot"></i><span class="no">24</span><span class="tx">Bảo mật cho API serverless</span></a></li></ol></div><div class="sb-phase"><div class="sb-ph" style="--pc:#0f766e"><span>Chặng 6</span> Dự án thật</div><ol><li><a href="du-an.html" data-slug="du-an"><i class="dot"></i><span class="no">25</span><span class="tx">Dự án: hệ thống &quot;Quản lý công việc&quot; từ A đến Z</span></a></li><li><a href="vao-du-an.html" data-slug="vao-du-an"><i class="dot"></i><span class="no">26</span><span class="tx">Ngày đầu vào dự án Amplify có sẵn</span></a></li></ol></div><div class="sb-phase"><div class="sb-ph" style="--pc:#64748b"><span>Tra cứu</span></div><ol><li><a href="lenh-hay-dung.html"><i class="dot plain"></i><span class="tx">Lệnh hay dùng hằng ngày</span></a></li><li><a href="loi-thuong-gap.html"><i class="dot plain"></i><span class="tx">Lỗi thường gặp và cách sửa</span></a></li><li><a href="thuat-ngu.html"><i class="dot plain"></i><span class="tx">Từ điển thuật ngữ serverless</span></a></li></ol></div>
+  </aside>
+  <div class="scrim"></div>
+  <main id="main"><article class="lesson" data-slug="python-backend">
+  <header class="l-head">
+    <div class="l-meta"><span class="ph" style="--pc:#3776ab">Chặng 1 · Python cho Lambda</span><span>Bài 03</span><span>60 phút đọc + làm bài</span></div>
+    <h1>Python viết backend: typing, pydantic, lỗi, logging</h1>
+    <p class="lead">Type hints, dataclass, pydantic để kiểm tra dữ liệu vào, JSON, datetime và múi giờ, Decimal cho tiền, exception, logging, decorator, context manager.</p>
+    <div class="goals"><b>Học xong bài này bạn sẽ:</b><ul><li>Kiểm tra body request bằng pydantic</li><li>Xử lý ngày giờ, tiền, JSON không sai</li><li>Hiểu decorator để đọc code Powertools</li></ul></div>
+  </header>
+  <div class="prose"><h2 id="type-hints-typescript-nhe-cua-python"><a href="#type-hints-typescript-nhe-cua-python" class="anchor" aria-hidden="true">#</a>Type hints: TypeScript nhẹ của Python</h2>
+<p>Python là ngôn ngữ kiểu động, nhưng bạn có thể ghi chú kiểu. Python <b>không kiểm tra</b> chúng khi chạy, nhưng VS Code (Pylance) và công cụ như <code>mypy</code> sẽ báo lỗi sớm, giống TypeScript.</p>
+<div class="code"><div class="code-h"><span>Python</span><button class="copy" type="button">Sao chép</button></div><pre><code><span class="k">from</span> typing <span class="k">import</span> <span class="t">Any</span>, Literal, TypedDict
+
+<span class="k">def</span> <span class="f">tinh_tong</span>(gia: <span class="t">list</span>[<span class="t">float</span>], giam: <span class="t">float</span> | <span class="k">None</span> = <span class="k">None</span>) -&gt; <span class="t">float</span>:
+    tong = <span class="b">sum</span>(gia)
+    <span class="k">return</span> tong - giam <span class="k">if</span> giam <span class="k">is</span> <span class="k">not</span> <span class="k">None</span> <span class="k">else</span> tong
+
+
+Status = Literal[<span class="s">&quot;todo&quot;</span>, <span class="s">&quot;doing&quot;</span>, <span class="s">&quot;done&quot;</span>]        <span class="c"># TS: type Status = 'todo' | 'doing' | 'done'</span>
+
+
+<span class="k">class</span> <span class="f">TaskDict</span>(TypedDict):                       <span class="c"># TS: interface TaskDict { ... }</span>
+    id: <span class="t">int</span>
+    title: <span class="t">str</span>
+    status: Status
+
+
+LambdaEvent = <span class="t">dict</span>[<span class="t">str</span>, <span class="t">Any</span>]                     <span class="c"># bí danh kiểu</span></code></pre></div>
+<table>
+<tr><th>TypeScript</th><th>Python</th></tr>
+<tr><td><code>string, number, boolean</code></td><td><code>str, int / float, bool</code></td></tr>
+<tr><td><code>string[]</code></td><td><code>list[str]</code></td></tr>
+<tr><td><code>Record&lt;string, number&gt;</code></td><td><code>dict[str, int]</code></td></tr>
+<tr><td><code>string | null</code></td><td><code>str | None</code></td></tr>
+<tr><td><code>any</code></td><td><code>Any</code></td></tr>
+<tr><td><code>(x: number) =&gt; string</code></td><td><code>Callable[[int], str]</code></td></tr>
+</table>
+
+<h2 id="dataclass-object-du-lieu-gon-gang"><a href="#dataclass-object-du-lieu-gon-gang" class="anchor" aria-hidden="true">#</a>dataclass: object dữ liệu gọn gàng</h2>
+<div class="code"><div class="code-h"><span>Python</span><button class="copy" type="button">Sao chép</button></div><pre><code><span class="k">from</span> dataclasses <span class="k">import</span> <span class="b">dataclass</span>, <span class="b">field</span>, asdict
+<span class="k">from</span> <span class="t">datetime</span> <span class="k">import</span> <span class="t">datetime</span>, timezone
+
+
+@<span class="b">dataclass</span>
+<span class="k">class</span> Task:
+    id: <span class="t">int</span>
+    title: <span class="t">str</span>
+    owner_id: <span class="t">str</span>
+    done: <span class="t">bool</span> = <span class="k">False</span>
+    tags: <span class="t">list</span>[<span class="t">str</span>] = <span class="b">field</span>(default_factory=<span class="t">list</span>)      <span class="c"># mặc định list rỗng, mỗi object một list riêng</span>
+    created_at: <span class="t">datetime</span> = <span class="b">field</span>(default_factory=<span class="k">lambda</span>: <span class="t">datetime</span>.<span class="f">now</span>(timezone.utc))
+
+
+t = <span class="f">Task</span>(id=<span class="n">1</span>, title=<span class="s">&quot;Viết API&quot;</span>, owner_id=<span class="s">&quot;u-1&quot;</span>)
+<span class="b">print</span>(t)
+<span class="b">print</span>(<span class="f">asdict</span>(t)[<span class="s">&quot;title&quot;</span>])</code></pre></div>
+<div class="term sim" role="img" aria-label="Terminal — kết quả minh hoạ"><div class="term-h"><i></i><i></i><i></i><span>Terminal — kết quả minh hoạ</span><b class="term-sim">Mô phỏng</b></div><pre><span class="t-p">$</span> <span class="t-c">python dc.py</span>
+Task(id=1, title='Viết API', owner_id='u-1', done=False, tags=[], created_at=datetime.datetime(2025, 3, 1, 2, 15, 4, 120391, tzinfo=datetime.timezone.utc))
+Viết API</pre></div>
+<p><code>@dataclass</code> tự sinh <code>__init__</code>, <code>__repr__</code>, <code>__eq__</code>. Dùng cho object trong service, repository.</p>
+
+<h2 id="pydantic-kiem-tra-du-lieu-dau-vao"><a href="#pydantic-kiem-tra-du-lieu-dau-vao" class="anchor" aria-hidden="true">#</a>pydantic: kiểm tra dữ liệu đầu vào</h2>
+<p>Body request từ Angular là chuỗi JSON. Bạn không được tin nó: thiếu trường, sai kiểu, chuỗi rỗng, số âm... <b>pydantic</b> là thư viện kiểm tra dữ liệu phổ biến nhất của Python (FastAPI và Powertools đều dùng nó).</p>
+<div class="code"><div class="code-h"><span>PowerShell (Windows)</span><button class="copy" type="button">Sao chép</button></div><pre><code><span class="k">pip</span> install <span class="s">&quot;pydantic&gt;=2&quot;</span></code></pre></div>
+<div class="code"><div class="code-h"><span>schemas.py</span><button class="copy" type="button">Sao chép</button></div><pre><code><span class="k">from</span> <span class="t">datetime</span> <span class="k">import</span> <span class="t">date</span>
+<span class="k">from</span> typing <span class="k">import</span> Literal
+
+<span class="k">from</span> pydantic <span class="k">import</span> BaseModel, Field, ValidationError, field_validator
+
+
+<span class="k">class</span> <span class="f">TaskCreate</span>(BaseModel):
+    title: <span class="t">str</span> = <span class="f">Field</span>(min_length=<span class="n">1</span>, max_length=<span class="n">200</span>)
+    description: <span class="t">str</span> | <span class="k">None</span> = <span class="f">Field</span>(default=<span class="k">None</span>, max_length=<span class="n">5000</span>)
+    priority: Literal[<span class="s">&quot;low&quot;</span>, <span class="s">&quot;medium&quot;</span>, <span class="s">&quot;high&quot;</span>] = <span class="s">&quot;medium&quot;</span>
+    due_date: <span class="t">date</span> | <span class="k">None</span> = <span class="k">None</span>
+    points: <span class="t">int</span> = <span class="f">Field</span>(default=<span class="n">1</span>, ge=<span class="n">1</span>, le=<span class="n">100</span>)
+
+    @<span class="f">field_validator</span>(<span class="s">&quot;title&quot;</span>)
+    @classmethod
+    <span class="k">def</span> <span class="f">bo_khoang_trang</span>(<span class="b">cls</span>, v: <span class="t">str</span>) -&gt; <span class="t">str</span>:
+        v = v.<span class="f">strip</span>()
+        <span class="k">if</span> <span class="k">not</span> v:
+            <span class="k">raise</span> <span class="f">ValueError</span>(<span class="s">&quot;title không được để trống&quot;</span>)
+        <span class="k">return</span> v
+
+
+<span class="c"># Dữ liệu đúng: chuỗi ngày được tự chuyển thành date</span>
+ok = TaskCreate.<span class="f">model_validate_json</span>(<span class="s">'{&quot;title&quot;: &quot;  Viết API &quot;, &quot;due_date&quot;: &quot;2025-12-31&quot;}'</span>)
+<span class="b">print</span>(ok.title, ok.due_date, ok.priority)
+<span class="b">print</span>(ok.<span class="f">model_dump</span>(mode=<span class="s">&quot;json&quot;</span>))
+
+<span class="c"># Dữ liệu sai</span>
+<span class="k">try</span>:
+    TaskCreate.<span class="f">model_validate</span>({<span class="s">&quot;title&quot;</span>: <span class="s">&quot;&quot;</span>, <span class="s">&quot;priority&quot;</span>: <span class="s">&quot;urgent&quot;</span>, <span class="s">&quot;points&quot;</span>: <span class="n">0</span>})
+<span class="k">except</span> ValidationError <span class="k">as</span> e:
+    <span class="k">for</span> err <span class="k">in</span> e.<span class="f">errors</span>():
+        <span class="b">print</span>(err[<span class="s">&quot;loc&quot;</span>], err[<span class="s">&quot;msg&quot;</span>])</code></pre></div>
+<div class="term sim" role="img" aria-label="Terminal — kết quả minh hoạ"><div class="term-h"><i></i><i></i><i></i><span>Terminal — kết quả minh hoạ</span><b class="term-sim">Mô phỏng</b></div><pre><span class="t-p">$</span> <span class="t-c">python schemas.py</span>
+Viết API 2025-12-31 medium
+{'title': 'Viết API', 'description': None, 'priority': 'medium', 'due_date': '2025-12-31', 'points': 1}
+('title',) String should have at least 1 character
+('priority',) Input should be 'low', 'medium' or 'high'
+('points',) Input should be greater than or equal to 1</pre></div>
+<aside class="fe"><p>pydantic giống <b>Zod</b> bên TypeScript, hoặc Validators của Angular Reactive Forms, nhưng ở phía server. Frontend kiểm tra để người dùng thấy lỗi sớm. Backend kiểm tra vì ai cũng có thể gọi API trực tiếp bằng curl, bỏ qua frontend.</p></aside>
+<aside class="warn"><p>pydantic v2 có phần lõi viết bằng Rust (<code>pydantic-core</code>), tức là có file nhị phân phụ thuộc hệ điều hành. Cài trên Windows rồi zip lên Lambda sẽ lỗi. Bài 16 chỉ cách cài đúng bản Linux.</p></aside>
+
+<h2 id="json"><a href="#json" class="anchor" aria-hidden="true">#</a>JSON</h2>
+<div class="code"><div class="code-h"><span>Python</span><button class="copy" type="button">Sao chép</button></div><pre><code><span class="k">import</span> json
+
+body = <span class="s">'{&quot;title&quot;: &quot;Học Lambda&quot;, &quot;done&quot;: false, &quot;tags&quot;: [&quot;aws&quot;]}'</span>
+data = json.<span class="f">loads</span>(body)          <span class="c"># chuỗi JSON -&gt; dict   (TS: JSON.parse)</span>
+<span class="b">print</span>(data[<span class="s">&quot;done&quot;</span>])               <span class="c"># False</span>
+
+out = json.<span class="f">dumps</span>(data, ensure_ascii=<span class="k">False</span>)   <span class="c"># dict -&gt; chuỗi JSON (TS: JSON.stringify)</span>
+<span class="b">print</span>(out)</code></pre></div>
+<div class="term" role="img" aria-label="Terminal — kết quả khi chạy"><div class="term-h"><i></i><i></i><i></i><span>Terminal — kết quả khi chạy</span></div><pre><span class="t-p">$</span> <span class="t-c">python js.py</span>
+False
+{&quot;title&quot;: &quot;Học Lambda&quot;, &quot;done&quot;: false, &quot;tags&quot;: [&quot;aws&quot;]}</pre></div>
+<p>Mặc định <code>json.dumps</code> viết tiếng Việt thành <code>ọ</code>. Vẫn đúng JSON, trình duyệt vẫn đọc được, nhưng thêm <code>ensure_ascii=False</code> thì log dễ đọc hơn.</p>
+<h3>Lỗi kinh điển: Object of type X is not JSON serializable</h3>
+<div class="code bad"><div class="code-h"><span>Python</span><span class="mark bad">Sai / nguy hiểm</span><button class="copy" type="button">Sao chép</button></div><pre><code><span class="k">from</span> <span class="t">datetime</span> <span class="k">import</span> <span class="t">datetime</span>
+<span class="k">from</span> decimal <span class="k">import</span> <span class="t">Decimal</span>
+
+row = {<span class="s">&quot;id&quot;</span>: <span class="n">1</span>, <span class="s">&quot;price&quot;</span>: <span class="t">Decimal</span>(<span class="s">&quot;199000.00&quot;</span>), <span class="s">&quot;created_at&quot;</span>: <span class="t">datetime</span>(<span class="n">2025</span>, <span class="n">3</span>, <span class="n">1</span>, <span class="n">9</span>, <span class="n">0</span>)}
+json.<span class="f">dumps</span>(row)
+<span class="c"># TypeError: Object of type Decimal is not JSON serializable</span></code></pre></div>
+<p>Driver database trả về <code>Decimal</code> cho cột <code>NUMERIC</code>, <code>datetime</code> cho cột thời gian, <code>UUID</code> cho cột uuid. <code>json.dumps</code> không biết chuyển chúng. Viết một hàm chuyển dùng chung:</p>
+<div class="code good"><div class="code-h"><span>utils/jsonx.py</span><span class="mark good">Đúng / nên làm</span><button class="copy" type="button">Sao chép</button></div><pre><code><span class="k">import</span> json
+<span class="k">from</span> <span class="t">datetime</span> <span class="k">import</span> <span class="t">date</span>, <span class="t">datetime</span>
+<span class="k">from</span> decimal <span class="k">import</span> <span class="t">Decimal</span>
+<span class="k">from</span> uuid <span class="k">import</span> <span class="t">UUID</span>
+
+
+<span class="k">def</span> <span class="f">_default</span>(o):
+    <span class="k">if</span> <span class="b">isinstance</span>(o, (<span class="t">datetime</span>, <span class="t">date</span>)):
+        <span class="k">return</span> o.<span class="f">isoformat</span>()
+    <span class="k">if</span> <span class="b">isinstance</span>(o, <span class="t">Decimal</span>):
+        <span class="c"># Tiền: trả chuỗi để không mất chính xác. Số lượng nguyên: trả int</span>
+        <span class="k">return</span> <span class="t">int</span>(o) <span class="k">if</span> o == o.<span class="f">to_integral_value</span>() <span class="k">else</span> <span class="t">str</span>(o)
+    <span class="k">if</span> <span class="b">isinstance</span>(o, <span class="t">UUID</span>):
+        <span class="k">return</span> <span class="t">str</span>(o)
+    <span class="k">if</span> <span class="b">isinstance</span>(o, <span class="t">set</span>):
+        <span class="k">return</span> <span class="t">list</span>(o)
+    <span class="k">raise</span> <span class="f">TypeError</span>(<span class="s">f&quot;Không chuyển được {type(o).__name__} sang JSON&quot;</span>)
+
+
+<span class="k">def</span> <span class="f">dumps</span>(data) -&gt; <span class="t">str</span>:
+    <span class="k">return</span> json.<span class="f">dumps</span>(data, default=_default, ensure_ascii=<span class="k">False</span>)</code></pre></div>
+
+<h2 id="ngay-gio-va-mui-gio"><a href="#ngay-gio-va-mui-gio" class="anchor" aria-hidden="true">#</a>Ngày giờ và múi giờ</h2>
+<p>Lambda chạy ở múi giờ <b>UTC</b>, dù region là Singapore. Người dùng ở Việt Nam là UTC+7. Không cẩn thận là báo cáo "hôm nay" bị lệch 7 tiếng.</p>
+<div class="code"><div class="code-h"><span>Python</span><button class="copy" type="button">Sao chép</button></div><pre><code><span class="k">from</span> <span class="t">datetime</span> <span class="k">import</span> <span class="t">datetime</span>, timedelta, timezone
+<span class="k">from</span> zoneinfo <span class="k">import</span> ZoneInfo
+
+VN = <span class="f">ZoneInfo</span>(<span class="s">&quot;Asia/Ho_Chi_Minh&quot;</span>)
+
+now_utc = <span class="t">datetime</span>.<span class="f">now</span>(timezone.utc)          <span class="c"># luôn dùng giờ có múi giờ (aware)</span>
+<span class="b">print</span>(now_utc.<span class="f">isoformat</span>())                    <span class="c"># 2025-03-01T02:15:04.120391+00:00</span>
+<span class="b">print</span>(now_utc.<span class="f">astimezone</span>(VN).<span class="f">isoformat</span>())     <span class="c"># 2025-03-01T09:15:04.120391+07:00</span>
+
+<span class="c"># Đầu ngày hôm nay theo giờ Việt Nam, đổi sang UTC để truy vấn DB</span>
+dau_ngay_vn = <span class="t">datetime</span>.<span class="f">now</span>(VN).<span class="f">replace</span>(hour=<span class="n">0</span>, minute=<span class="n">0</span>, second=<span class="n">0</span>, microsecond=<span class="n">0</span>)
+<span class="b">print</span>(dau_ngay_vn.<span class="f">astimezone</span>(timezone.utc))   <span class="c"># 2025-02-28 17:00:00+00:00</span>
+
+<span class="c"># Đọc chuỗi ISO từ Angular (new Date().toISOString() trả dạng ...Z)</span>
+d = <span class="t">datetime</span>.<span class="f">fromisoformat</span>(<span class="s">&quot;2025-03-01T02:15:04.120Z&quot;</span>)
+<span class="b">print</span>(d + <span class="f">timedelta</span>(days=<span class="n">7</span>))</code></pre></div>
+<aside class="prod"><p>Quy tắc: lưu thời gian trong DB bằng UTC (<code>timestamptz</code> ở PostgreSQL), API trả chuỗi ISO 8601 có múi giờ, <b>frontend</b> đổi sang giờ địa phương để hiển thị. Không dùng <code>datetime.now()</code> không có múi giờ (naive) trong code backend.</p></aside>
+
+<h2 id="tien-dung-decimal-khong-dung-float"><a href="#tien-dung-decimal-khong-dung-float" class="anchor" aria-hidden="true">#</a>Tiền: dùng Decimal, không dùng float</h2>
+<div class="code"><div class="code-h"><span>Python</span><button class="copy" type="button">Sao chép</button></div><pre><code><span class="b">print</span>(<span class="n">0.1</span> + <span class="n">0.2</span>)                    <span class="c"># 0.30000000000000004</span>
+
+<span class="k">from</span> decimal <span class="k">import</span> <span class="t">Decimal</span>, ROUND_HALF_UP
+gia = <span class="t">Decimal</span>(<span class="s">&quot;19.99&quot;</span>)              <span class="c"># tạo từ CHUỖI, không tạo từ float</span>
+sl = <span class="n">3</span>
+tong = (gia * sl).<span class="f">quantize</span>(<span class="t">Decimal</span>(<span class="s">&quot;0.01&quot;</span>), rounding=ROUND_HALF_UP)
+<span class="b">print</span>(tong)                         <span class="c"># 59.97</span></code></pre></div>
+<p>Với tiền Việt Nam không có phần lẻ, cách đơn giản nhất là lưu <b>số nguyên đồng</b> (<code>BIGINT</code>) và dùng <code>int</code> trong Python.</p>
+
+<h2 id="exception-nem-va-bat-loi"><a href="#exception-nem-va-bat-loi" class="anchor" aria-hidden="true">#</a>Exception: ném và bắt lỗi</h2>
+<div class="code"><div class="code-h"><span>Python</span><button class="copy" type="button">Sao chép</button></div><pre><code><span class="k">class</span> <span class="f">AppError</span>(Exception):
+    <span class="s">&quot;&quot;&quot;Lỗi nghiệp vụ, có mã HTTP đi kèm.&quot;&quot;&quot;</span>
+    status = <span class="n">400</span>
+    code = <span class="s">&quot;BAD_REQUEST&quot;</span>
+
+    <span class="k">def</span> <span class="f">__init__</span>(<span class="b">self</span>, message: <span class="t">str</span>):
+        <span class="b">super</span>().<span class="f">__init__</span>(message)
+        <span class="b">self</span>.message = message
+
+
+<span class="k">class</span> <span class="f">NotFound</span>(AppError):
+    status = <span class="n">404</span>
+    code = <span class="s">&quot;NOT_FOUND&quot;</span>
+
+
+<span class="k">class</span> <span class="f">Forbidden</span>(AppError):
+    status = <span class="n">403</span>
+    code = <span class="s">&quot;FORBIDDEN&quot;</span>
+
+
+<span class="k">def</span> <span class="f">lay_task</span>(task_id: <span class="t">int</span>, user_id: <span class="t">str</span>) -&gt; <span class="t">dict</span>:
+    task = {<span class="s">&quot;id&quot;</span>: <span class="n">1</span>, <span class="s">&quot;owner_id&quot;</span>: <span class="s">&quot;u-1&quot;</span>} <span class="k">if</span> task_id == <span class="n">1</span> <span class="k">else</span> <span class="k">None</span>
+    <span class="k">if</span> task <span class="k">is</span> <span class="k">None</span>:
+        <span class="k">raise</span> <span class="f">NotFound</span>(<span class="s">f&quot;Không có task {task_id}&quot;</span>)
+    <span class="k">if</span> task[<span class="s">&quot;owner_id&quot;</span>] != user_id:
+        <span class="k">raise</span> <span class="f">Forbidden</span>(<span class="s">&quot;Không phải task của bạn&quot;</span>)
+    <span class="k">return</span> task
+
+
+<span class="k">for</span> tid, uid <span class="k">in</span> [(<span class="n">1</span>, <span class="s">&quot;u-1&quot;</span>), (<span class="n">2</span>, <span class="s">&quot;u-1&quot;</span>), (<span class="n">1</span>, <span class="s">&quot;u-2&quot;</span>)]:
+    <span class="k">try</span>:
+        <span class="b">print</span>(<span class="s">&quot;OK&quot;</span>, <span class="f">lay_task</span>(tid, uid))
+    <span class="k">except</span> AppError <span class="k">as</span> e:              <span class="c"># bắt mọi lỗi con của AppError</span>
+        <span class="b">print</span>(e.status, e.code, e.message)
+    <span class="k">finally</span>:
+        <span class="k">pass</span>                           <span class="c"># luôn chạy, dùng để dọn dẹp</span></code></pre></div>
+<div class="term" role="img" aria-label="Terminal — kết quả khi chạy"><div class="term-h"><i></i><i></i><i></i><span>Terminal — kết quả khi chạy</span></div><pre><span class="t-p">$</span> <span class="t-c">python loi.py</span>
+OK {'id': 1, 'owner_id': 'u-1'}
+404 NOT_FOUND Không có task 2
+403 FORBIDDEN Không phải task của bạn</pre></div>
+<p>Mẫu này (một cây exception có <code>status</code>) sẽ được dùng ở bài 7: service ném <code>NotFound</code>, một chỗ duy nhất ở tầng handler đổi nó thành response 404.</p>
+<aside class="warn"><p>Không bao giờ viết <code>except: pass</code> hay <code>except Exception: pass</code>. Lỗi bị nuốt mất, API trả 200 với dữ liệu sai, và bạn không có dòng log nào để tìm nguyên nhân.</p></aside>
+
+<h2 id="logging"><a href="#logging" class="anchor" aria-hidden="true">#</a>Logging</h2>
+<p>Trong Lambda, mọi thứ in ra stdout đều vào CloudWatch Logs. <code>print</code> dùng được nhưng nên dùng <code>logging</code> để có mức độ (INFO, ERROR...) và lọc được.</p>
+<div class="code"><div class="code-h"><span>Python</span><button class="copy" type="button">Sao chép</button></div><pre><code><span class="k">import</span> logging
+
+logger = logging.<span class="f">getLogger</span>()
+logger.<span class="f">setLevel</span>(logging.INFO)        <span class="c"># trong Lambda, root logger đã được cấu hình sẵn handler</span>
+
+
+<span class="k">def</span> <span class="f">handler</span>(event, context):
+    logger.<span class="f">info</span>(<span class="s">&quot;Nhận request %s %s&quot;</span>, event.<span class="f">get</span>(<span class="s">&quot;httpMethod&quot;</span>), event.<span class="f">get</span>(<span class="s">&quot;path&quot;</span>))
+    <span class="k">try</span>:
+        <span class="n">1</span> / <span class="n">0</span>
+    <span class="k">except</span> ZeroDivisionError:
+        logger.<span class="f">exception</span>(<span class="s">&quot;Tính toán thất bại&quot;</span>)   <span class="c"># tự kèm stack trace</span>
+    <span class="k">return</span> {<span class="s">&quot;statusCode&quot;</span>: <span class="n">200</span>, <span class="s">&quot;body&quot;</span>: <span class="s">&quot;ok&quot;</span>}</code></pre></div>
+<p>Bài 8 thay thế đoạn này bằng Logger của Powertools: log dạng JSON, có request id, tìm kiếm cực nhanh.</p>
+
+<h2 id="decorator-cu-phap-ban-se-thay-khap-noi"><a href="#decorator-cu-phap-ban-se-thay-khap-noi" class="anchor" aria-hidden="true">#</a>Decorator: cú pháp <code>@</code> bạn sẽ thấy khắp nơi</h2>
+<p>Decorator là hàm nhận một hàm và trả về hàm mới "bọc" lấy hàm cũ. Powertools dùng rất nhiều: <code>@app.get("/tasks")</code>, <code>@logger.inject_lambda_context</code>, <code>@tracer.capture_lambda_handler</code>.</p>
+<div class="code"><div class="code-h"><span>Python</span><button class="copy" type="button">Sao chép</button></div><pre><code><span class="k">import</span> functools
+<span class="k">import</span> time
+
+
+<span class="k">def</span> <span class="f">do_thoi_gian</span>(fn):
+    @functools.<span class="f">wraps</span>(fn)                 <span class="c"># giữ tên và docstring của hàm gốc</span>
+    <span class="k">def</span> <span class="f">boc</span>(*args, **kwargs):
+        bat_dau = time.<span class="f">perf_counter</span>()
+        <span class="k">try</span>:
+            <span class="k">return</span> <span class="f">fn</span>(*args, **kwargs)
+        <span class="k">finally</span>:
+            <span class="b">print</span>(<span class="s">f&quot;{fn.__name__} mất {(time.perf_counter() - bat_dau) * 1000:.1f} ms&quot;</span>)
+    <span class="k">return</span> boc
+
+
+@do_thoi_gian                            <span class="c"># tương đương: cham = do_thoi_gian(cham)</span>
+<span class="k">def</span> <span class="f">cham</span>():
+    time.<span class="f">sleep</span>(<span class="n">0.2</span>)
+    <span class="k">return</span> <span class="s">&quot;xong&quot;</span>
+
+
+<span class="b">print</span>(<span class="f">cham</span>())</code></pre></div>
+<div class="term sim" role="img" aria-label="Terminal — kết quả minh hoạ"><div class="term-h"><i></i><i></i><i></i><span>Terminal — kết quả minh hoạ</span><b class="term-sim">Mô phỏng</b></div><pre><span class="t-p">$</span> <span class="t-c">python deco.py</span>
+cham mất 200.3 ms
+xong</pre></div>
+<aside class="fe"><p>Giống decorator <code>@Component</code>, <code>@Injectable</code> của Angular về cú pháp, nhưng decorator Python đơn giản hơn: chỉ là hàm bọc hàm.</p></aside>
+<h3>Decorator có tham số (cách router hoạt động)</h3>
+<div class="code"><div class="code-h"><span>Python</span><button class="copy" type="button">Sao chép</button></div><pre><code>ROUTES = {}
+
+
+<span class="k">def</span> <span class="f">route</span>(method: <span class="t">str</span>, path: <span class="t">str</span>):
+    <span class="k">def</span> <span class="f">dang_ky</span>(fn):
+        ROUTES[(method, path)] = fn
+        <span class="k">return</span> fn
+    <span class="k">return</span> dang_ky
+
+
+@<span class="f">route</span>(<span class="s">&quot;GET&quot;</span>, <span class="s">&quot;/tasks&quot;</span>)
+<span class="k">def</span> <span class="f">list_tasks</span>():
+    <span class="k">return</span> [<span class="s">&quot;task 1&quot;</span>]
+
+
+<span class="b">print</span>(ROUTES[(<span class="s">&quot;GET&quot;</span>, <span class="s">&quot;/tasks&quot;</span>)]())   <span class="c"># ['task 1']</span></code></pre></div>
+<p>Đó chính là ý tưởng phía sau <code>@app.get("/tasks")</code> của Powertools và Flask.</p>
+
+<h2 id="context-manager-with"><a href="#context-manager-with" class="anchor" aria-hidden="true">#</a>Context manager: <code>with</code></h2>
+<p><code>with</code> đảm bảo tài nguyên được đóng / dọn dẹp kể cả khi có lỗi. Bạn sẽ dùng nó cho kết nối và transaction database.</p>
+<div class="code"><div class="code-h"><span>Python</span><button class="copy" type="button">Sao chép</button></div><pre><code><span class="k">with</span> <span class="b">open</span>(<span class="s">&quot;data.json&quot;</span>, encoding=<span class="s">&quot;utf-8&quot;</span>) <span class="k">as</span> f:   <span class="c"># file tự đóng khi ra khỏi khối</span>
+    data = f.<span class="f">read</span>()
+
+<span class="c"># Với psycopg (bài 10): transaction tự commit nếu khối chạy xong, tự rollback nếu có exception</span>
+<span class="c"># with conn.transaction():</span>
+<span class="c">#     cur.execute(&quot;UPDATE accounts SET balance = balance - 100 WHERE id = 1&quot;)</span>
+<span class="c">#     cur.execute(&quot;UPDATE accounts SET balance = balance + 100 WHERE id = 2&quot;)</span></code></pre></div>
+
+<div class="quiz"><p class="qq"><b>Câu hỏi nhanh.</b> Hàm trả về một dòng từ database có cột price kiểu NUMERIC. json.dumps báo 'Object of type Decimal is not JSON serializable'. Cách xử lý đúng?</p><div class="qo"><button type="button" class="opt">Đổi cột price thành FLOAT trong database</button><button type="button" class="opt" data-ok>Truyền default= cho json.dumps để chuyển Decimal thành chuỗi hoặc số phù hợp</button><button type="button" class="opt">Bọc json.dumps trong try / except và trả body rỗng</button><button type="button" class="opt">Dùng str(row) thay cho json.dumps</button></div><p class="why" hidden>Đổi sang float làm mất độ chính xác của tiền. Cách đúng là dạy json.dumps cách chuyển Decimal, datetime, UUID bằng tham số default.</p></div>
+<div class="quiz"><p class="qq"><b>Câu hỏi nhanh.</b> Lambda chạy ở region Singapore. datetime.now() (không có múi giờ) trả về giờ nào?</p><div class="qo"><button type="button" class="opt">Giờ Singapore (UTC+8)</button><button type="button" class="opt">Giờ Việt Nam (UTC+7)</button><button type="button" class="opt" data-ok>Giờ UTC, vì môi trường Lambda đặt múi giờ UTC</button><button type="button" class="opt">Ngẫu nhiên theo máy chủ</button></div><p class="why" hidden>Môi trường Lambda dùng UTC. Hãy luôn dùng datetime.now(timezone.utc) cho rõ ràng và đổi sang Asia/Ho_Chi_Minh khi cần tính theo ngày Việt Nam.</p></div>
+
+<details class="ex"><summary>Schema cho API tạo đơn hàng</summary>
+<p>Viết model pydantic <code>OrderCreate</code> cho body:</p>
+<div class="code"><div class="code-h"><span>JSON</span><button class="copy" type="button">Sao chép</button></div><pre><code>{ <span class="s">&quot;customer_name&quot;</span>: <span class="s">&quot;An&quot;</span>, <span class="s">&quot;phone&quot;</span>: <span class="s">&quot;0901234567&quot;</span>, <span class="s">&quot;items&quot;</span>: [{<span class="s">&quot;product_id&quot;</span>: <span class="n">3</span>, <span class="s">&quot;quantity&quot;</span>: <span class="n">2</span>}], <span class="s">&quot;note&quot;</span>: <span class="s">&quot;giao giờ hành chính&quot;</span> }</code></pre></div>
+<ul>
+<li><code>customer_name</code>: 1 đến 100 ký tự, tự bỏ khoảng trắng hai đầu.</li>
+<li><code>phone</code>: 10 chữ số, bắt đầu bằng 0.</li>
+<li><code>items</code>: ít nhất 1 phần tử, <code>quantity</code> từ 1 đến 99, không trùng <code>product_id</code>.</li>
+<li><code>note</code>: không bắt buộc, tối đa 500 ký tự.</li>
+</ul>
+<details class="sol"><summary>Lời giải</summary>
+<div class="code"><div class="code-h"><span>Python</span><button class="copy" type="button">Sao chép</button></div><pre><code><span class="k">from</span> pydantic <span class="k">import</span> BaseModel, Field, field_validator
+
+
+<span class="k">class</span> <span class="f">OrderItem</span>(BaseModel):
+    product_id: <span class="t">int</span> = <span class="f">Field</span>(gt=<span class="n">0</span>)
+    quantity: <span class="t">int</span> = <span class="f">Field</span>(ge=<span class="n">1</span>, le=<span class="n">99</span>)
+
+
+<span class="k">class</span> <span class="f">OrderCreate</span>(BaseModel):
+    customer_name: <span class="t">str</span> = <span class="f">Field</span>(min_length=<span class="n">1</span>, max_length=<span class="n">100</span>)
+    phone: <span class="t">str</span> = <span class="f">Field</span>(pattern=<span class="s">r&quot;^0\d{9}$&quot;</span>)
+    items: <span class="t">list</span>[OrderItem] = <span class="f">Field</span>(min_length=<span class="n">1</span>)
+    note: <span class="t">str</span> | <span class="k">None</span> = <span class="f">Field</span>(default=<span class="k">None</span>, max_length=<span class="n">500</span>)
+
+    @<span class="f">field_validator</span>(<span class="s">&quot;customer_name&quot;</span>)
+    @classmethod
+    <span class="k">def</span> <span class="f">strip_name</span>(<span class="b">cls</span>, v: <span class="t">str</span>) -&gt; <span class="t">str</span>:
+        v = v.<span class="f">strip</span>()
+        <span class="k">if</span> <span class="k">not</span> v:
+            <span class="k">raise</span> <span class="f">ValueError</span>(<span class="s">&quot;Tên không được để trống&quot;</span>)
+        <span class="k">return</span> v
+
+    @<span class="f">field_validator</span>(<span class="s">&quot;items&quot;</span>)
+    @classmethod
+    <span class="k">def</span> <span class="f">khong_trung</span>(<span class="b">cls</span>, items: <span class="t">list</span>[OrderItem]) -&gt; <span class="t">list</span>[OrderItem]:
+        ids = [i.product_id <span class="k">for</span> i <span class="k">in</span> items]
+        <span class="k">if</span> <span class="b">len</span>(ids) != <span class="b">len</span>(<span class="t">set</span>(ids)):
+            <span class="k">raise</span> <span class="f">ValueError</span>(<span class="s">&quot;Sản phẩm bị trùng&quot;</span>)
+        <span class="k">return</span> items</code></pre></div>
+</details>
+</details>
+</div>
+  <div class="done-box"><button class="done-btn" type="button" data-slug="python-backend">Đánh dấu đã học xong bài này</button></div>
+  <nav class="pn"><a class="prev" href="python-co-ban.html"><small>Bài trước</small>Python nhanh cho người đã biết TypeScript</a><a class="next" href="lambda-hoat-dong.html"><small>Bài tiếp theo</small>Lambda chạy thế nào</a></nav>
+</article></main>
+  <nav class="toc" aria-label="Trong bài này"><div class="toc-h">Trong bài này</div><a href="#type-hints-typescript-nhe-cua-python">Type hints: TypeScript nhẹ của Python</a><a href="#dataclass-object-du-lieu-gon-gang">dataclass: object dữ liệu gọn gàng</a><a href="#pydantic-kiem-tra-du-lieu-dau-vao">pydantic: kiểm tra dữ liệu đầu vào</a><a href="#json">JSON</a><a href="#ngay-gio-va-mui-gio">Ngày giờ và múi giờ</a><a href="#tien-dung-decimal-khong-dung-float">Tiền: dùng Decimal, không dùng float</a><a href="#exception-nem-va-bat-loi">Exception: ném và bắt lỗi</a><a href="#logging">Logging</a><a href="#decorator-cu-phap-ban-se-thay-khap-noi">Decorator: cú pháp @ bạn sẽ thấy khắp nơi</a><a href="#context-manager-with">Context manager: with</a></nav>
+</div>
+</body>
+</html>

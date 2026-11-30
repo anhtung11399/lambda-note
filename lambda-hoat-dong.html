@@ -1,0 +1,202 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Bài 04: Lambda chạy thế nào · Lambda Python từ A đến Z</title>
+<meta name="description" content="Handler, event, context, môi trường thực thi, cold start và warm start, giới hạn, concurrency, cách tính tiền, những thứ dùng lại được giữa các lần gọi.">
+<meta name="theme-color" content="#EC7211">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+<script src="theme.js"></script>
+<script src="app.js" defer></script>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs><marker id="ar" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" class="mk"/></marker></defs></svg>
+<header class="top">
+  <button class="menu" type="button" aria-label="Mở danh sách bài"><span></span><span></span><span></span></button>
+  <a class="brand" href="index.html"><img src="favicon.svg" alt="" width="28" height="28">Lambda <b>Python</b></a>
+  <nav class="topnav"><a href="index.html#lo-trinh">Lộ trình</a><a href="lenh-hay-dung.html">Lệnh hay dùng</a><a href="loi-thuong-gap.html">Lỗi thường gặp</a><a href="thuat-ngu.html">Thuật ngữ</a></nav>
+  <button class="theme" type="button" aria-label="Đổi giao diện sáng / tối"><svg viewBox="0 0 24 24" width="20" height="20"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z" fill="currentColor"/></svg></button>
+</header>
+<div class="layout">
+  <aside class="side" aria-label="Danh sách bài">
+    <div class="prog"><div class="prog-t"><span>Tiến độ</span><b class="prog-n">0/27</b></div><div class="prog-b"><i></i></div></div>
+    <div class="sb-phase"><div class="sb-ph" style="--pc:#64748b"><span>Chặng 0</span> Khởi động</div><ol><li><a href="lo-trinh.html" data-slug="lo-trinh"><i class="dot"></i><span class="no">00</span><span class="tx">Serverless và kiến trúc dự án của bạn</span></a></li><li><a href="aws-nen-tang.html" data-slug="aws-nen-tang"><i class="dot"></i><span class="no">01</span><span class="tx">Tài khoản AWS, IAM và AWS CLI trên Windows</span></a></li></ol></div><div class="sb-phase"><div class="sb-ph" style="--pc:#3776ab"><span>Chặng 1</span> Python cho Lambda</div><ol><li><a href="python-co-ban.html" data-slug="python-co-ban"><i class="dot"></i><span class="no">02</span><span class="tx">Python nhanh cho người đã biết TypeScript</span></a></li><li><a href="python-backend.html" data-slug="python-backend"><i class="dot"></i><span class="no">03</span><span class="tx">Python viết backend: typing, pydantic, lỗi, logging</span></a></li></ol></div><div class="sb-phase"><div class="sb-ph" style="--pc:#ec7211"><span>Chặng 2</span> Lambda và API</div><ol><li><a href="lambda-hoat-dong.html" data-slug="lambda-hoat-dong" aria-current="page"><i class="dot"></i><span class="no">04</span><span class="tx">Lambda chạy thế nào</span></a></li><li><a href="ham-dau-tien.html" data-slug="ham-dau-tien"><i class="dot"></i><span class="no">05</span><span class="tx">Hàm Lambda đầu tiên: Console, CLI và log</span></a></li><li><a href="api-gateway.html" data-slug="api-gateway"><i class="dot"></i><span class="no">06</span><span class="tx">API Gateway + Lambda: từ request tới response</span></a></li><li><a href="to-chuc-code.html" data-slug="to-chuc-code"><i class="dot"></i><span class="no">07</span><span class="tx">Tổ chức code một API Lambda thật</span></a></li><li><a href="powertools.html" data-slug="powertools"><i class="dot"></i><span class="no">08</span><span class="tx">Powertools for AWS Lambda (Python)</span></a></li></ol></div><div class="sb-phase"><div class="sb-ph" style="--pc:#059669"><span>Chặng 3</span> Dữ liệu với RDS</div><ol><li><a href="vpc-rds.html" data-slug="vpc-rds"><i class="dot"></i><span class="no">09</span><span class="tx">Mạng cho RDS: VPC, security group, Lambda trong VPC</span></a></li><li><a href="python-postgres.html" data-slug="python-postgres"><i class="dot"></i><span class="no">10</span><span class="tx">Lambda nói chuyện với RDS: kết nối, truy vấn, transaction</span></a></li><li><a href="rds-tu-windows.html" data-slug="rds-tu-windows"><i class="dot"></i><span class="no">11</span><span class="tx">Kết nối RDS từ máy Windows</span></a></li><li><a href="migration-du-lieu.html" data-slug="migration-du-lieu"><i class="dot"></i><span class="no">12</span><span class="tx">Migration, dữ liệu mẫu và tối ưu truy vấn</span></a></li></ol></div><div class="sb-phase"><div class="sb-ph" style="--pc:#dc2626"><span>Chặng 4</span> Cognito và Angular</div><ol><li><a href="cognito.html" data-slug="cognito"><i class="dot"></i><span class="no">13</span><span class="tx">Cognito: user pool, token và nhóm</span></a></li><li><a href="phan-quyen-api.html" data-slug="phan-quyen-api"><i class="dot"></i><span class="no">14</span><span class="tx">Bảo vệ API: authorizer, claims và phân quyền</span></a></li><li><a href="angular-amplify.html" data-slug="angular-amplify"><i class="dot"></i><span class="no">15</span><span class="tx">Angular gọi API Lambda qua Amplify</span></a></li></ol></div><div class="sb-phase"><div class="sb-ph" style="--pc:#7c3aed"><span>Chặng 5</span> Đóng gói, deploy, vận hành</div><ol><li><a href="dong-goi.html" data-slug="dong-goi"><i class="dot"></i><span class="no">16</span><span class="tx">Đóng gói thư viện trên Windows: zip, layer, container</span></a></li><li><a href="sam.html" data-slug="sam"><i class="dot"></i><span class="no">17</span><span class="tx">Hạ tầng dạng code với AWS SAM</span></a></li><li><a href="amplify-backend.html" data-slug="amplify-backend"><i class="dot"></i><span class="no">18</span><span class="tx">Lambda Python trong dự án Amplify (Gen 1 và Gen 2)</span></a></li><li><a href="test.html" data-slug="test"><i class="dot"></i><span class="no">19</span><span class="tx">Test Lambda: pytest, moto, database thật, debug</span></a></li><li><a href="ci-cd.html" data-slug="ci-cd"><i class="dot"></i><span class="no">20</span><span class="tx">Nhiều môi trường và CI/CD</span></a></li><li><a href="giam-sat.html" data-slug="giam-sat"><i class="dot"></i><span class="no">21</span><span class="tx">Giám sát và gỡ lỗi production</span></a></li><li><a href="hieu-nang-chi-phi.html" data-slug="hieu-nang-chi-phi"><i class="dot"></i><span class="no">22</span><span class="tx">Hiệu năng và chi phí</span></a></li><li><a href="bat-dong-bo.html" data-slug="bat-dong-bo"><i class="dot"></i><span class="no">23</span><span class="tx">Việc chạy nền: SQS, EventBridge, S3, Step Functions</span></a></li><li><a href="bao-mat.html" data-slug="bao-mat"><i class="dot"></i><span class="no">24</span><span class="tx">Bảo mật cho API serverless</span></a></li></ol></div><div class="sb-phase"><div class="sb-ph" style="--pc:#0f766e"><span>Chặng 6</span> Dự án thật</div><ol><li><a href="du-an.html" data-slug="du-an"><i class="dot"></i><span class="no">25</span><span class="tx">Dự án: hệ thống &quot;Quản lý công việc&quot; từ A đến Z</span></a></li><li><a href="vao-du-an.html" data-slug="vao-du-an"><i class="dot"></i><span class="no">26</span><span class="tx">Ngày đầu vào dự án Amplify có sẵn</span></a></li></ol></div><div class="sb-phase"><div class="sb-ph" style="--pc:#64748b"><span>Tra cứu</span></div><ol><li><a href="lenh-hay-dung.html"><i class="dot plain"></i><span class="tx">Lệnh hay dùng hằng ngày</span></a></li><li><a href="loi-thuong-gap.html"><i class="dot plain"></i><span class="tx">Lỗi thường gặp và cách sửa</span></a></li><li><a href="thuat-ngu.html"><i class="dot plain"></i><span class="tx">Từ điển thuật ngữ serverless</span></a></li></ol></div>
+  </aside>
+  <div class="scrim"></div>
+  <main id="main"><article class="lesson" data-slug="lambda-hoat-dong">
+  <header class="l-head">
+    <div class="l-meta"><span class="ph" style="--pc:#ec7211">Chặng 2 · Lambda và API</span><span>Bài 04</span><span>45 phút đọc + làm bài</span></div>
+    <h1>Lambda chạy thế nào</h1>
+    <p class="lead">Handler, event, context, môi trường thực thi, cold start và warm start, giới hạn, concurrency, cách tính tiền, những thứ dùng lại được giữa các lần gọi.</p>
+    <div class="goals"><b>Học xong bài này bạn sẽ:</b><ul><li>Giải thích cold start và cách giảm nó</li><li>Biết code nào nên đặt ngoài handler</li><li>Nhớ các giới hạn quan trọng của Lambda</li></ul></div>
+  </header>
+  <div class="prose"><h2 id="handler-diem-vao-cua-moi-ham"><a href="#handler-diem-vao-cua-moi-ham" class="anchor" aria-hidden="true">#</a>Handler: điểm vào của mọi hàm</h2>
+<p>Một hàm Lambda Python là một file có một hàm nhận hai tham số. Trong cấu hình của Lambda, trường <b>Handler</b> chỉ cho AWS biết gọi hàm nào, dạng <code>tên_file.tên_hàm</code>. Ví dụ <code>app.handler</code> nghĩa là hàm <code>handler</code> trong file <code>app.py</code>. Hàm tạo trên Console mặc định là <code>lambda_function.lambda_handler</code>.</p>
+<div class="code"><div class="code-h"><span>app.py</span><button class="copy" type="button">Sao chép</button></div><pre><code><span class="k">def</span> <span class="f">handler</span>(event, context):
+    <span class="c"># event: dict, dữ liệu của sự kiện (request HTTP, tin nhắn SQS, file S3 mới...)</span>
+    <span class="c"># context: object, thông tin về lần chạy này</span>
+    <span class="b">print</span>(<span class="s">&quot;request id:&quot;</span>, context.aws_request_id)
+    <span class="b">print</span>(<span class="s">&quot;còn lại (ms):&quot;</span>, context.<span class="f">get_remaining_time_in_millis</span>())
+    <span class="k">return</span> {<span class="s">&quot;ok&quot;</span>: <span class="k">True</span>}   <span class="c"># giá trị trả về phải chuyển được sang JSON</span></code></pre></div>
+<table>
+<tr><th>Thuộc tính của context</th><th>Ý nghĩa</th></tr>
+<tr><td><code>aws_request_id</code></td><td>Mã duy nhất của lần gọi này. Ghi vào log để lần theo</td></tr>
+<tr><td><code>function_name</code>, <code>function_version</code></td><td>Tên và phiên bản hàm</td></tr>
+<tr><td><code>memory_limit_in_mb</code></td><td>Bộ nhớ được cấp</td></tr>
+<tr><td><code>get_remaining_time_in_millis()</code></td><td>Còn bao nhiêu mili giây trước khi bị timeout</td></tr>
+<tr><td><code>log_group_name</code>, <code>log_stream_name</code></td><td>Nơi log của lần chạy này nằm trong CloudWatch</td></tr>
+<tr><td><code>invoked_function_arn</code></td><td>ARN đã dùng để gọi (có cả alias nếu gọi qua alias)</td></tr>
+</table>
+<p>Cùng một kiểu handler đó, Lambda nhận event từ rất nhiều nguồn. Mỗi nguồn gửi một cấu trúc event khác nhau:</p>
+<figure class="dg arch"><svg viewBox="0 0 840 290" style="min-width:640px;max-width:840px" role="img" aria-label="Một hàm Lambda có thể được gọi bởi nhiều nguồn sự kiện, mỗi nguồn một dạng event"><path d="M106.0 50.0 L250.0 50.0 L250.0 140.0 L394.0 140.0" class="ae" marker-end="url(#ar)"/><path d="M106.0 140.0 L394.0 140.0" class="ae" marker-end="url(#ar)"/><path d="M106.0 230.0 L250.0 230.0 L250.0 140.0 L394.0 140.0" class="ae" marker-end="url(#ar)"/><path d="M734.0 50.0 L590.0 50.0 L590.0 140.0 L446.0 140.0" class="ae" marker-end="url(#ar)"/><path d="M734.0 140.0 L446.0 140.0" class="ae" marker-end="url(#ar)"/><path d="M734.0 230.0 L590.0 230.0 L590.0 140.0 L446.0 140.0" class="ae" marker-end="url(#ar)"/><g class="an an-nw"><rect x="58" y="28" width="44" height="44" rx="9"/><text x="80" y="54.5" text-anchor="middle" class="an-i" style="font-size:13px">API</text><text x="80" y="88" text-anchor="middle" class="an-l">API Gateway</text><text x="80" y="102" text-anchor="middle" class="an-s">request HTTP</text></g><g class="an an-ai"><rect x="58" y="118" width="44" height="44" rx="9"/><text x="80" y="144.5" text-anchor="middle" class="an-i" style="font-size:13px">SQS</text><text x="80" y="178" text-anchor="middle" class="an-l">SQS</text><text x="80" y="192" text-anchor="middle" class="an-s">tin nhắn</text></g><g class="an an-st"><rect x="58" y="208" width="44" height="44" rx="9"/><text x="80" y="234.5" text-anchor="middle" class="an-i" style="font-size:13px">S3</text><text x="80" y="268" text-anchor="middle" class="an-l">S3</text><text x="80" y="282" text-anchor="middle" class="an-s">file mới upload</text></g><g class="an an-cp"><rect x="398" y="118" width="44" height="44" rx="9"/><text x="420" y="144.5" text-anchor="middle" class="an-i" style="font-size:13px">λ</text><text x="420" y="178" text-anchor="middle" class="an-l">handler(event, context)</text></g><g class="an an-sec"><rect x="738" y="28" width="44" height="44" rx="9"/><text x="760" y="54.5" text-anchor="middle" class="an-i" style="font-size:13px">COG</text><text x="760" y="88" text-anchor="middle" class="an-l">Cognito</text><text x="760" y="102" text-anchor="middle" class="an-s">trigger đăng ký</text></g><g class="an an-ai"><rect x="738" y="118" width="44" height="44" rx="9"/><text x="760" y="144.5" text-anchor="middle" class="an-i" style="font-size:13px">EVB</text><text x="760" y="178" text-anchor="middle" class="an-l">EventBridge</text><text x="760" y="192" text-anchor="middle" class="an-s">lịch chạy</text></g><g class="an an-gen"><rect x="738" y="208" width="44" height="44" rx="9"/><text x="760" y="234.5" text-anchor="middle" class="an-i" style="font-size:13px">PC</text><text x="760" y="268" text-anchor="middle" class="an-l">AWS CLI / SDK</text><text x="760" y="282" text-anchor="middle" class="an-s">gọi trực tiếp</text></g></svg><figcaption>Một hàm Lambda có thể được gọi bởi nhiều nguồn sự kiện, mỗi nguồn một dạng event</figcaption></figure>
+
+<h2 id="moi-truong-thuc-thi-va-vong-doi"><a href="#moi-truong-thuc-thi-va-vong-doi" class="anchor" aria-hidden="true">#</a>Môi trường thực thi và vòng đời</h2>
+<p>Khi có request, Lambda cần một <b>môi trường thực thi</b> (execution environment): một máy ảo siêu nhẹ (Firecracker microVM) có Python, code của bạn, và bộ nhớ theo cấu hình. Vòng đời của nó:</p>
+<figure class="dg"><svg viewBox="0 0 593.84 440" style="min-width:593.84px;max-width:593.84px" role="img" aria-label="Vòng đời một môi trường thực thi"><g class="nd warn"><rect x="10" y="10" width="351.84000000000003" height="66" rx="10"/><text x="185.92000000000002" y="40" class="tt" text-anchor="middle">INIT</text><text x="185.92000000000002" y="58" class="ts" text-anchor="middle">tải code, chạy code ngoài handler (chỉ lần đầu)</text></g><line x1="185.92000000000002" y1="80" x2="185.92000000000002" y2="124" class="ln" marker-end="url(#ar)"/><text x="199.92000000000002" y="107" class="tl" text-anchor="start">sẵn sàng</text><g class="nd go"><rect x="10" y="128" width="351.84000000000003" height="66" rx="10"/><text x="185.92000000000002" y="158" class="tt" text-anchor="middle">INVOKE</text><text x="185.92000000000002" y="176" class="ts" text-anchor="middle">chạy handler cho request 1</text></g><line x1="185.92000000000002" y1="198" x2="185.92000000000002" y2="242" class="ln" marker-end="url(#ar)"/><text x="199.92000000000002" y="225" class="tl" text-anchor="start">giữ lại, chờ request tiếp</text><g class="nd go"><rect x="10" y="246" width="351.84000000000003" height="66" rx="10"/><text x="185.92000000000002" y="276" class="tt" text-anchor="middle">INVOKE</text><text x="185.92000000000002" y="294" class="ts" text-anchor="middle">request 2, 3, 4... dùng lại mọi thứ đã khởi tạo</text></g><line x1="185.92000000000002" y1="316" x2="185.92000000000002" y2="360" class="ln" marker-end="url(#ar)"/><text x="199.92000000000002" y="343" class="tl" text-anchor="start">lâu không có request</text><g class="nd ext"><rect x="10" y="364" width="351.84000000000003" height="66" rx="10"/><text x="185.92000000000002" y="394" class="tt" text-anchor="middle">SHUTDOWN</text><text x="185.92000000000002" y="412" class="ts" text-anchor="middle">AWS thu hồi môi trường</text></g></svg><figcaption>Vòng đời một môi trường thực thi</figcaption></figure>
+<ul>
+<li><b>Cold start</b> (khởi động lạnh): request đến mà không có môi trường rảnh, Lambda phải tạo mới, chạy pha INIT, rồi mới chạy handler. Thêm vài trăm mili giây tới vài giây.</li>
+<li><b>Warm start</b> (khởi động ấm): có môi trường rảnh từ lần trước, chỉ chạy handler. Nhanh.</li>
+<li>Một môi trường chỉ xử lý <b>một request tại một thời điểm</b>. 50 request cùng lúc thì cần 50 môi trường.</li>
+<li>Môi trường nhàn rỗi bị thu hồi sau một khoảng thời gian không cố định (thường vài phút tới vài chục phút). Đừng dựa vào nó.</li>
+</ul>
+
+<h3>Code ngoài handler chạy một lần mỗi môi trường</h3>
+<p>Đây là điều quan trọng nhất về hiệu năng Lambda. Code ở cấp module (ngoài hàm handler) chạy <b>một lần</b> trong pha INIT, kết quả được dùng lại cho mọi request sau đó trên cùng môi trường.</p>
+<div class="code good"><div class="code-h"><span>app.py</span><span class="mark good">Đúng / nên làm</span><button class="copy" type="button">Sao chép</button></div><pre><code><span class="k">import</span> os
+<span class="k">import</span> boto3
+<span class="k">import</span> psycopg
+
+<span class="c"># Chạy MỘT LẦN mỗi môi trường (pha INIT): tạo client, đọc cấu hình, mở kết nối</span>
+secrets = boto3.<span class="f">client</span>(<span class="s">&quot;secretsmanager&quot;</span>)
+DB_SECRET_ARN = os.environ[<span class="s">&quot;DB_SECRET_ARN&quot;</span>]
+_conn = <span class="k">None</span>
+
+
+<span class="k">def</span> <span class="f">get_conn</span>():
+    <span class="k">global</span> _conn
+    <span class="k">if</span> _conn <span class="k">is</span> <span class="k">None</span> <span class="k">or</span> _conn.closed:
+        <span class="c"># ... đọc secret, mở kết nối (bài 10 viết đầy đủ)</span>
+        <span class="k">pass</span>
+    <span class="k">return</span> _conn
+
+
+<span class="k">def</span> <span class="f">handler</span>(event, context):
+    <span class="c"># Chạy MỖI REQUEST: chỉ làm việc của request này</span>
+    conn = <span class="f">get_conn</span>()
+    ...</code></pre></div>
+<div class="code bad"><div class="code-h"><span>Python</span><span class="mark bad">Sai / nguy hiểm</span><button class="copy" type="button">Sao chép</button></div><pre><code><span class="k">def</span> <span class="f">handler</span>(event, context):
+    <span class="k">import</span> boto3                                   <span class="c"># import lại mỗi lần (Python có cache, nhưng vẫn thừa)</span>
+    secrets = boto3.<span class="f">client</span>(<span class="s">&quot;secretsmanager&quot;</span>)       <span class="c"># tạo client mới mỗi request: chậm thêm hàng chục ms</span>
+    conn = psycopg.<span class="f">connect</span>(...)                    <span class="c"># mở kết nối mới mỗi request: chậm và làm cạn kết nối DB</span>
+    ...</code></pre></div>
+
+<h3>Và vì thế: trạng thái toàn cục bị dùng lại</h3>
+<div class="code bad"><div class="code-h"><span>Python</span><span class="mark bad">Sai / nguy hiểm</span><button class="copy" type="button">Sao chép</button></div><pre><code>user_cache = {}          <span class="c"># dùng lại giữa các request của NHIỀU người dùng khác nhau</span>
+
+
+<span class="k">def</span> <span class="f">handler</span>(event, context):
+    user_id = event[<span class="s">&quot;requestContext&quot;</span>][<span class="s">&quot;authorizer&quot;</span>][<span class="s">&quot;claims&quot;</span>][<span class="s">&quot;sub&quot;</span>]
+    user_cache[<span class="s">&quot;current&quot;</span>] = user_id     <span class="c"># request sau có thể đọc nhầm user của request trước</span>
+    ...</code></pre></div>
+<aside class="warn"><p>Biến toàn cục chỉ dùng cho thứ <b>giống nhau với mọi request</b>: client AWS, kết nối DB, cấu hình, cache dữ liệu công khai. Không bao giờ để dữ liệu của một người dùng cụ thể ở biến toàn cục.</p></aside>
+
+<h2 id="cau-hinh-quan-trong"><a href="#cau-hinh-quan-trong" class="anchor" aria-hidden="true">#</a>Cấu hình quan trọng</h2>
+<table>
+<tr><th>Cấu hình</th><th>Giá trị</th><th>Ghi chú</th></tr>
+<tr><td><b>Memory</b></td><td>128 MB tới 10.240 MB</td><td>CPU được cấp <b>tỉ lệ thuận</b> với memory. Khoảng 1.769 MB thì được 1 vCPU đầy đủ. API bình thường thường đặt 512 đến 1024 MB</td></tr>
+<tr><td><b>Timeout</b></td><td>1 giây tới 900 giây (15 phút)</td><td>Mặc định chỉ 3 giây, hay làm người mới bị "Task timed out". API qua API Gateway nên đặt dưới 29 giây</td></tr>
+<tr><td><b>Ephemeral storage</b> (<code>/tmp</code>)</td><td>512 MB tới 10.240 MB</td><td>Chỉ thư mục <code>/tmp</code> được ghi, còn lại là chỉ đọc. Có thể còn sót file từ request trước</td></tr>
+<tr><td><b>Architecture</b></td><td><code>x86_64</code> hoặc <code>arm64</code> (Graviton)</td><td>arm64 rẻ hơn khoảng 20% và thường nhanh ngang hoặc hơn. Thư viện có phần biên dịch phải cài đúng kiến trúc</td></tr>
+<tr><td><b>Runtime</b></td><td><code>python3.10</code> ... <code>python3.13</code> (và mới hơn)</td><td>Phiên bản cũ bị AWS ngừng hỗ trợ dần, nhớ nâng cấp</td></tr>
+<tr><td><b>Environment variables</b></td><td>Tối đa 4 KB tổng cộng</td><td>Cấu hình không bí mật. Bí mật để Secrets Manager / Parameter Store</td></tr>
+<tr><td><b>VPC</b></td><td>Subnet + security group</td><td>Cần để kết nối RDS (bài 9)</td></tr>
+<tr><td><b>Execution role</b></td><td>IAM role</td><td>Quyền mà code của bạn có</td></tr>
+</table>
+
+<h2 id="gioi-han-can-nho"><a href="#gioi-han-can-nho" class="anchor" aria-hidden="true">#</a>Giới hạn cần nhớ</h2>
+<table>
+<tr><th>Giới hạn</th><th>Giá trị</th><th>Hệ quả thực tế</th></tr>
+<tr><td>Payload gọi đồng bộ (request / response)</td><td>6 MB</td><td>Không trả file lớn qua API. Dùng S3 presigned URL (bài 23)</td></tr>
+<tr><td>Gói zip</td><td>50 MB upload trực tiếp (zip), 250 MB sau khi giải nén tính cả layer</td><td>Thư viện nặng (pandas, numpy) nên dùng layer hoặc container image</td></tr>
+<tr><td>Container image</td><td>10 GB</td><td>Cho thư viện rất lớn</td></tr>
+<tr><td>Timeout API Gateway</td><td>29 giây (REST API, có thể xin tăng), 30 giây (HTTP API)</td><td>Việc lâu hơn phải chuyển sang chạy nền</td></tr>
+<tr><td>Concurrency</td><td>Mặc định 1.000 môi trường đồng thời mỗi region mỗi tài khoản (tài khoản mới có thể thấp hơn nhiều)</td><td>Dùng chung cho mọi hàm. Một hàm chạy điên có thể làm các hàm khác bị throttle</td></tr>
+</table>
+<aside class="tip"><p>AWS thay đổi giới hạn theo thời gian. Khi cần con số chính xác, xem trang <a href="https://docs.aws.amazon.com/lambda/latest/dg/gettingstarted-limits.html" target="_blank" rel="noopener">Lambda quotas</a> hoặc Service Quotas trong Console.</p></aside>
+
+<h2 id="concurrency-lambda-tu-mo-rong-nhu-the-nao"><a href="#concurrency-lambda-tu-mo-rong-nhu-the-nao" class="anchor" aria-hidden="true">#</a>Concurrency: Lambda tự mở rộng như thế nào</h2>
+<p><b>Concurrency</b> = số request đang được xử lý cùng lúc = số môi trường đang bận. Ước lượng nhanh:</p>
+<p style="text-align:center"><b>concurrency ≈ số request mỗi giây × thời gian xử lý trung bình (giây)</b></p>
+<p>Ví dụ API nhận 200 request/giây, mỗi request mất 0,15 giây thì cần khoảng 30 môi trường. Rất nhỏ. Nhưng nếu RDS chậm làm mỗi request mất 3 giây thì cần 600 môi trường, mỗi cái mở một kết nối DB, và database sập. Đây là lý do bài 9 nói về RDS Proxy.</p>
+<table>
+<tr><th>Thiết lập</th><th>Tác dụng</th></tr>
+<tr><td><b>Reserved concurrency</b></td><td>Đặt trần cho một hàm (ví dụ tối đa 50), đồng thời giữ riêng phần đó cho hàm. Dùng để bảo vệ database khỏi bị quá tải</td></tr>
+<tr><td><b>Provisioned concurrency</b></td><td>Giữ sẵn N môi trường đã INIT, không bao giờ cold start cho N request đầu. Tốn tiền kể cả khi không dùng</td></tr>
+</table>
+<p>Vượt giới hạn concurrency, Lambda trả lỗi <b>throttling</b> (429 <code>TooManyRequestsException</code>), API Gateway trả 429 hoặc 502 cho client.</p>
+
+<h2 id="tinh-tien-nhu-the-nao"><a href="#tinh-tien-nhu-the-nao" class="anchor" aria-hidden="true">#</a>Tính tiền như thế nào</h2>
+<ul>
+<li><b>Theo số request</b>: khoảng 0,20 USD mỗi 1 triệu request.</li>
+<li><b>Theo thời gian chạy × bộ nhớ</b> (GB-giây): khoảng 0,0000166667 USD mỗi GB-giây với x86, arm64 rẻ hơn khoảng 20%. Tính theo từng mili giây.</li>
+<li><b>Pha INIT</b> của cold start cũng được tính tiền (AWS áp dụng từ tháng 8/2025 cho hàm dạng zip trên runtime có quản lý).</li>
+<li><b>Free tier</b>: 1 triệu request và 400.000 GB-giây mỗi tháng, không hết hạn.</li>
+</ul>
+<p>Ví dụ: API 3 triệu request/tháng, mỗi request 120 ms, memory 512 MB.</p>
+<div class="code"><div class="code-h"><span>text</span><button class="copy" type="button">Sao chép</button></div><pre><code>GB-giây  = 3.000.000 × 0,12 s × 0,5 GB = 180.000 GB-s   (dưới 400.000 miễn phí)
+Request  = 3.000.000 - 1.000.000 miễn phí = 2.000.000 × 0,20 USD / 1 triệu = 0,40 USD
+Tổng Lambda ≈ 0,40 USD / tháng</code></pre></div>
+<p>Ở dự án thật, Lambda hiếm khi là khoản đắt. Đắt là <b>RDS</b>, <b>NAT Gateway</b>, <b>API Gateway</b> (REST API khoảng 3,50 USD mỗi triệu request, HTTP API khoảng 1 USD), và <b>CloudWatch Logs</b> nếu log quá nhiều. Bài 22 đi kỹ.</p>
+
+<h2 id="goi-dong-bo-va-bat-dong-bo"><a href="#goi-dong-bo-va-bat-dong-bo" class="anchor" aria-hidden="true">#</a>Gọi đồng bộ và bất đồng bộ</h2>
+<table>
+<tr><th></th><th>Đồng bộ (RequestResponse)</th><th>Bất đồng bộ (Event)</th></tr>
+<tr><td>Ai dùng</td><td>API Gateway, gọi trực tiếp bằng SDK</td><td>S3, SNS, EventBridge</td></tr>
+<tr><td>Người gọi chờ?</td><td>Có, nhận kết quả trả về</td><td>Không, Lambda xếp hàng sự kiện rồi xử lý sau</td></tr>
+<tr><td>Khi lỗi</td><td>Người gọi nhận lỗi, tự quyết định thử lại</td><td>Lambda tự thử lại (mặc định 2 lần), rồi gửi vào DLQ / destination nếu có</td></tr>
+</table>
+<p>SQS là trường hợp thứ ba: Lambda <b>tự kéo</b> tin nhắn từ hàng đợi (event source mapping), xem bài 23.</p>
+
+<div class="quiz"><p class="qq"><b>Câu hỏi nhanh.</b> Bạn đặt việc tạo boto3 client và mở kết nối database ở đâu?</p><div class="qo"><button type="button" class="opt">Trong handler, để mỗi request có kết nối mới sạch sẽ</button><button type="button" class="opt" data-ok>Ở cấp module (ngoài handler), để dùng lại cho các request sau trên cùng môi trường</button><button type="button" class="opt">Trong biến môi trường</button><button type="button" class="opt">Trong một hàm Lambda khác</button></div><p class="why" hidden>Code ngoài handler chạy một lần trong pha INIT. Client và kết nối tạo ở đó được dùng lại, giảm độ trễ và số kết nối tới database.</p></div>
+<div class="quiz"><p class="qq"><b>Câu hỏi nhanh.</b> Hàm có memory 128 MB chạy chậm. Tăng lên 1024 MB thì sao?</p><div class="qo"><button type="button" class="opt">Không đổi gì vì code không dùng nhiều RAM</button><button type="button" class="opt" data-ok>Thường nhanh hơn rõ rệt vì CPU được cấp tăng theo memory, và có khi còn rẻ hơn vì chạy ngắn hơn</button><button type="button" class="opt">Chắc chắn đắt gấp 8 lần</button><button type="button" class="opt">Lambda không cho tăng memory</button></div><p class="why" hidden>CPU tỉ lệ với memory. Code tốn CPU (parse JSON lớn, pydantic, mã hoá) chạy nhanh hơn nhiều. Tiền = thời gian × memory, nên nếu thời gian giảm đủ nhiều thì tổng tiền có thể giảm.</p></div>
+<div class="quiz"><p class="qq"><b>Câu hỏi nhanh.</b> Biến toàn cục nào sau đây là AN TOÀN trong Lambda?</p><div class="qo"><button type="button" class="opt" data-ok>Một boto3 client tạo ở cấp module</button><button type="button" class="opt">Một dict lưu thông tin user của request hiện tại</button><button type="button" class="opt">Một list cộng dồn lỗi của request đang xử lý</button><button type="button" class="opt">Biến đếm số task của người dùng hiện tại</button></div><p class="why" hidden>Chỉ những thứ giống nhau cho mọi request mới được để toàn cục. Dữ liệu của từng request phải là biến cục bộ trong handler.</p></div>
+
+<details class="ex"><summary>Quan sát cold start bằng mắt</summary>
+<p>Sau khi làm xong bài tiếp theo (tạo được hàm), thêm đoạn sau vào hàm và gọi thử nhiều lần liên tục, rồi chờ 20 phút gọi lại:</p>
+<div class="code"><div class="code-h"><span>Python</span><button class="copy" type="button">Sao chép</button></div><pre><code><span class="k">import</span> time
+<span class="k">import</span> uuid
+
+ENV_ID = <span class="t">str</span>(uuid.<span class="f">uuid4</span>())[:<span class="n">8</span>]     <span class="c"># sinh ra một lần mỗi môi trường</span>
+STARTED = time.<span class="f">time</span>()
+count = <span class="n">0</span>
+
+
+<span class="k">def</span> <span class="f">handler</span>(event, context):
+    <span class="k">global</span> count
+    count += <span class="n">1</span>
+    <span class="k">return</span> {
+        <span class="s">&quot;env&quot;</span>: ENV_ID,
+        <span class="s">&quot;request_trong_env&quot;</span>: count,
+        <span class="s">&quot;env_song_duoc_giay&quot;</span>: <span class="f">round</span>(time.<span class="f">time</span>() - STARTED, <span class="n">1</span>),
+    }</code></pre></div>
+<p>Trả lời: khi nào <code>env</code> đổi? Vì sao <code>request_trong_env</code> tăng dần? Mở log CloudWatch, tìm dòng <code>REPORT</code> có chữ <code>Init Duration</code>: dòng đó ứng với lần nào?</p>
+<details class="sol"><summary>Giải thích</summary>
+<p>Gọi liên tục thì cùng một môi trường được dùng lại nên <code>env</code> giữ nguyên và bộ đếm tăng. Sau một thời gian không gọi, môi trường bị thu hồi, lần gọi sau là cold start với <code>env</code> mới và bộ đếm về 1. Dòng <code>REPORT</code> chỉ có <code>Init Duration</code> ở lần cold start:</p>
+<div class="term sim" role="img" aria-label="Terminal — kết quả minh hoạ"><div class="term-h"><i></i><i></i><i></i><span>Terminal — kết quả minh hoạ</span><b class="term-sim">Mô phỏng</b></div><pre>REPORT RequestId: 3f1c... Duration: 2.11 ms Billed Duration: 3 ms Memory Size: 128 MB Max Memory Used: 38 MB Init Duration: 98.42 ms
+REPORT RequestId: 8a02... Duration: 1.20 ms Billed Duration: 2 ms Memory Size: 128 MB Max Memory Used: 38 MB</pre></div>
+<p>Nếu gọi đồng thời nhiều request (ví dụ mở 5 tab cùng lúc), bạn sẽ thấy nhiều <code>env</code> khác nhau: Lambda tạo thêm môi trường để xử lý song song.</p>
+</details>
+</details>
+</div>
+  <div class="done-box"><button class="done-btn" type="button" data-slug="lambda-hoat-dong">Đánh dấu đã học xong bài này</button></div>
+  <nav class="pn"><a class="prev" href="python-backend.html"><small>Bài trước</small>Python viết backend: typing, pydantic, lỗi, logging</a><a class="next" href="ham-dau-tien.html"><small>Bài tiếp theo</small>Hàm Lambda đầu tiên: Console, CLI và log</a></nav>
+</article></main>
+  <nav class="toc" aria-label="Trong bài này"><div class="toc-h">Trong bài này</div><a href="#handler-diem-vao-cua-moi-ham">Handler: điểm vào của mọi hàm</a><a href="#moi-truong-thuc-thi-va-vong-doi">Môi trường thực thi và vòng đời</a><a href="#cau-hinh-quan-trong">Cấu hình quan trọng</a><a href="#gioi-han-can-nho">Giới hạn cần nhớ</a><a href="#concurrency-lambda-tu-mo-rong-nhu-the-nao">Concurrency: Lambda tự mở rộng như thế nào</a><a href="#tinh-tien-nhu-the-nao">Tính tiền như thế nào</a><a href="#goi-dong-bo-va-bat-dong-bo">Gọi đồng bộ và bất đồng bộ</a></nav>
+</div>
+</body>
+</html>

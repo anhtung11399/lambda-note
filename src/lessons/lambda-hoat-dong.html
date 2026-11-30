@@ -1,0 +1,211 @@
+<h2>Handler: điểm vào của mọi hàm</h2>
+<p>Một hàm Lambda Python là một file có một hàm nhận hai tham số. Trong cấu hình của Lambda, trường <b>Handler</b> chỉ cho AWS biết gọi hàm nào, dạng <code>tên_file.tên_hàm</code>. Ví dụ <code>app.handler</code> nghĩa là hàm <code>handler</code> trong file <code>app.py</code>. Hàm tạo trên Console mặc định là <code>lambda_function.lambda_handler</code>.</p>
+<pre lang="py" file="app.py">
+def handler(event, context):
+    # event: dict, dữ liệu của sự kiện (request HTTP, tin nhắn SQS, file S3 mới...)
+    # context: object, thông tin về lần chạy này
+    print("request id:", context.aws_request_id)
+    print("còn lại (ms):", context.get_remaining_time_in_millis())
+    return {"ok": True}   # giá trị trả về phải chuyển được sang JSON
+</pre>
+<table>
+<tr><th>Thuộc tính của context</th><th>Ý nghĩa</th></tr>
+<tr><td><code>aws_request_id</code></td><td>Mã duy nhất của lần gọi này. Ghi vào log để lần theo</td></tr>
+<tr><td><code>function_name</code>, <code>function_version</code></td><td>Tên và phiên bản hàm</td></tr>
+<tr><td><code>memory_limit_in_mb</code></td><td>Bộ nhớ được cấp</td></tr>
+<tr><td><code>get_remaining_time_in_millis()</code></td><td>Còn bao nhiêu mili giây trước khi bị timeout</td></tr>
+<tr><td><code>log_group_name</code>, <code>log_stream_name</code></td><td>Nơi log của lần chạy này nằm trong CloudWatch</td></tr>
+<tr><td><code>invoked_function_arn</code></td><td>ARN đã dùng để gọi (có cả alias nếu gọi qua alias)</td></tr>
+</table>
+<p>Cùng một kiểu handler đó, Lambda nhận event từ rất nhiều nguồn. Mỗi nguồn gửi một cấu trúc event khác nhau:</p>
+<arch w="840" h="290" caption="Một hàm Lambda có thể được gọi bởi nhiều nguồn sự kiện, mỗi nguồn một dạng event">
+node api 80 50 apigw "API Gateway" "request HTTP"
+node sqs 80 140 sqs "SQS" "tin nhắn"
+node s3 80 230 s3 "S3" "file mới upload"
+node fn 420 140 lambda "handler(event, context)"
+node cog 760 50 cognito "Cognito" "trigger đăng ký"
+node evb 760 140 eventbridge "EventBridge" "lịch chạy"
+node cli 760 230 laptop "AWS CLI / SDK" "gọi trực tiếp"
+edge api fn ""
+edge sqs fn ""
+edge s3 fn ""
+edge cog fn ""
+edge evb fn ""
+edge cli fn ""
+</arch>
+
+<h2>Môi trường thực thi và vòng đời</h2>
+<p>Khi có request, Lambda cần một <b>môi trường thực thi</b> (execution environment): một máy ảo siêu nhẹ (Firecracker microVM) có Python, code của bạn, và bộ nhớ theo cấu hình. Vòng đời của nó:</p>
+<fig type="flow" dir="down" caption="Vòng đời một môi trường thực thi">
+[warn] INIT / tải code, chạy code ngoài handler (chỉ lần đầu)
+-> sẵn sàng
+[go] INVOKE / chạy handler cho request 1
+-> giữ lại, chờ request tiếp
+[go] INVOKE / request 2, 3, 4... dùng lại mọi thứ đã khởi tạo
+-> lâu không có request
+[ext] SHUTDOWN / AWS thu hồi môi trường
+</fig>
+<ul>
+<li><b>Cold start</b> (khởi động lạnh): request đến mà không có môi trường rảnh, Lambda phải tạo mới, chạy pha INIT, rồi mới chạy handler. Thêm vài trăm mili giây tới vài giây.</li>
+<li><b>Warm start</b> (khởi động ấm): có môi trường rảnh từ lần trước, chỉ chạy handler. Nhanh.</li>
+<li>Một môi trường chỉ xử lý <b>một request tại một thời điểm</b>. 50 request cùng lúc thì cần 50 môi trường.</li>
+<li>Môi trường nhàn rỗi bị thu hồi sau một khoảng thời gian không cố định (thường vài phút tới vài chục phút). Đừng dựa vào nó.</li>
+</ul>
+
+<h3>Code ngoài handler chạy một lần mỗi môi trường</h3>
+<p>Đây là điều quan trọng nhất về hiệu năng Lambda. Code ở cấp module (ngoài hàm handler) chạy <b>một lần</b> trong pha INIT, kết quả được dùng lại cho mọi request sau đó trên cùng môi trường.</p>
+<pre lang="py" file="app.py" mark="good">
+import os
+import boto3
+import psycopg
+
+# Chạy MỘT LẦN mỗi môi trường (pha INIT): tạo client, đọc cấu hình, mở kết nối
+secrets = boto3.client("secretsmanager")
+DB_SECRET_ARN = os.environ["DB_SECRET_ARN"]
+_conn = None
+
+
+def get_conn():
+    global _conn
+    if _conn is None or _conn.closed:
+        # ... đọc secret, mở kết nối (bài 10 viết đầy đủ)
+        pass
+    return _conn
+
+
+def handler(event, context):
+    # Chạy MỖI REQUEST: chỉ làm việc của request này
+    conn = get_conn()
+    ...
+</pre>
+<pre lang="py" mark="bad">
+def handler(event, context):
+    import boto3                                   # import lại mỗi lần (Python có cache, nhưng vẫn thừa)
+    secrets = boto3.client("secretsmanager")       # tạo client mới mỗi request: chậm thêm hàng chục ms
+    conn = psycopg.connect(...)                    # mở kết nối mới mỗi request: chậm và làm cạn kết nối DB
+    ...
+</pre>
+
+<h3>Và vì thế: trạng thái toàn cục bị dùng lại</h3>
+<pre lang="py" mark="bad">
+user_cache = {}          # dùng lại giữa các request của NHIỀU người dùng khác nhau
+
+
+def handler(event, context):
+    user_id = event["requestContext"]["authorizer"]["claims"]["sub"]
+    user_cache["current"] = user_id     # request sau có thể đọc nhầm user của request trước
+    ...
+</pre>
+<aside class="warn"><p>Biến toàn cục chỉ dùng cho thứ <b>giống nhau với mọi request</b>: client AWS, kết nối DB, cấu hình, cache dữ liệu công khai. Không bao giờ để dữ liệu của một người dùng cụ thể ở biến toàn cục.</p></aside>
+
+<h2>Cấu hình quan trọng</h2>
+<table>
+<tr><th>Cấu hình</th><th>Giá trị</th><th>Ghi chú</th></tr>
+<tr><td><b>Memory</b></td><td>128 MB tới 10.240 MB</td><td>CPU được cấp <b>tỉ lệ thuận</b> với memory. Khoảng 1.769 MB thì được 1 vCPU đầy đủ. API bình thường thường đặt 512 đến 1024 MB</td></tr>
+<tr><td><b>Timeout</b></td><td>1 giây tới 900 giây (15 phút)</td><td>Mặc định chỉ 3 giây, hay làm người mới bị "Task timed out". API qua API Gateway nên đặt dưới 29 giây</td></tr>
+<tr><td><b>Ephemeral storage</b> (<code>/tmp</code>)</td><td>512 MB tới 10.240 MB</td><td>Chỉ thư mục <code>/tmp</code> được ghi, còn lại là chỉ đọc. Có thể còn sót file từ request trước</td></tr>
+<tr><td><b>Architecture</b></td><td><code>x86_64</code> hoặc <code>arm64</code> (Graviton)</td><td>arm64 rẻ hơn khoảng 20% và thường nhanh ngang hoặc hơn. Thư viện có phần biên dịch phải cài đúng kiến trúc</td></tr>
+<tr><td><b>Runtime</b></td><td><code>python3.10</code> ... <code>python3.13</code> (và mới hơn)</td><td>Phiên bản cũ bị AWS ngừng hỗ trợ dần, nhớ nâng cấp</td></tr>
+<tr><td><b>Environment variables</b></td><td>Tối đa 4 KB tổng cộng</td><td>Cấu hình không bí mật. Bí mật để Secrets Manager / Parameter Store</td></tr>
+<tr><td><b>VPC</b></td><td>Subnet + security group</td><td>Cần để kết nối RDS (bài {{n:vpc-rds}})</td></tr>
+<tr><td><b>Execution role</b></td><td>IAM role</td><td>Quyền mà code của bạn có</td></tr>
+</table>
+
+<h2>Giới hạn cần nhớ</h2>
+<table>
+<tr><th>Giới hạn</th><th>Giá trị</th><th>Hệ quả thực tế</th></tr>
+<tr><td>Payload gọi đồng bộ (request / response)</td><td>6 MB</td><td>Không trả file lớn qua API. Dùng S3 presigned URL (bài {{n:bat-dong-bo}})</td></tr>
+<tr><td>Gói zip</td><td>50 MB upload trực tiếp (zip), 250 MB sau khi giải nén tính cả layer</td><td>Thư viện nặng (pandas, numpy) nên dùng layer hoặc container image</td></tr>
+<tr><td>Container image</td><td>10 GB</td><td>Cho thư viện rất lớn</td></tr>
+<tr><td>Timeout API Gateway</td><td>29 giây (REST API, có thể xin tăng), 30 giây (HTTP API)</td><td>Việc lâu hơn phải chuyển sang chạy nền</td></tr>
+<tr><td>Concurrency</td><td>Mặc định 1.000 môi trường đồng thời mỗi region mỗi tài khoản (tài khoản mới có thể thấp hơn nhiều)</td><td>Dùng chung cho mọi hàm. Một hàm chạy điên có thể làm các hàm khác bị throttle</td></tr>
+</table>
+<aside class="tip"><p>AWS thay đổi giới hạn theo thời gian. Khi cần con số chính xác, xem trang <a href="https://docs.aws.amazon.com/lambda/latest/dg/gettingstarted-limits.html" target="_blank" rel="noopener">Lambda quotas</a> hoặc Service Quotas trong Console.</p></aside>
+
+<h2>Concurrency: Lambda tự mở rộng như thế nào</h2>
+<p><b>Concurrency</b> = số request đang được xử lý cùng lúc = số môi trường đang bận. Ước lượng nhanh:</p>
+<p style="text-align:center"><b>concurrency ≈ số request mỗi giây × thời gian xử lý trung bình (giây)</b></p>
+<p>Ví dụ API nhận 200 request/giây, mỗi request mất 0,15 giây thì cần khoảng 30 môi trường. Rất nhỏ. Nhưng nếu RDS chậm làm mỗi request mất 3 giây thì cần 600 môi trường, mỗi cái mở một kết nối DB, và database sập. Đây là lý do bài {{n:vpc-rds}} nói về RDS Proxy.</p>
+<table>
+<tr><th>Thiết lập</th><th>Tác dụng</th></tr>
+<tr><td><b>Reserved concurrency</b></td><td>Đặt trần cho một hàm (ví dụ tối đa 50), đồng thời giữ riêng phần đó cho hàm. Dùng để bảo vệ database khỏi bị quá tải</td></tr>
+<tr><td><b>Provisioned concurrency</b></td><td>Giữ sẵn N môi trường đã INIT, không bao giờ cold start cho N request đầu. Tốn tiền kể cả khi không dùng</td></tr>
+</table>
+<p>Vượt giới hạn concurrency, Lambda trả lỗi <b>throttling</b> (429 <code>TooManyRequestsException</code>), API Gateway trả 429 hoặc 502 cho client.</p>
+
+<h2>Tính tiền như thế nào</h2>
+<ul>
+<li><b>Theo số request</b>: khoảng 0,20 USD mỗi 1 triệu request.</li>
+<li><b>Theo thời gian chạy × bộ nhớ</b> (GB-giây): khoảng 0,0000166667 USD mỗi GB-giây với x86, arm64 rẻ hơn khoảng 20%. Tính theo từng mili giây.</li>
+<li><b>Pha INIT</b> của cold start cũng được tính tiền (AWS áp dụng từ tháng 8/2025 cho hàm dạng zip trên runtime có quản lý).</li>
+<li><b>Free tier</b>: 1 triệu request và 400.000 GB-giây mỗi tháng, không hết hạn.</li>
+</ul>
+<p>Ví dụ: API 3 triệu request/tháng, mỗi request 120 ms, memory 512 MB.</p>
+<pre lang="text">
+GB-giây  = 3.000.000 × 0,12 s × 0,5 GB = 180.000 GB-s   (dưới 400.000 miễn phí)
+Request  = 3.000.000 - 1.000.000 miễn phí = 2.000.000 × 0,20 USD / 1 triệu = 0,40 USD
+Tổng Lambda ≈ 0,40 USD / tháng
+</pre>
+<p>Ở dự án thật, Lambda hiếm khi là khoản đắt. Đắt là <b>RDS</b>, <b>NAT Gateway</b>, <b>API Gateway</b> (REST API khoảng 3,50 USD mỗi triệu request, HTTP API khoảng 1 USD), và <b>CloudWatch Logs</b> nếu log quá nhiều. Bài {{n:hieu-nang-chi-phi}} đi kỹ.</p>
+
+<h2>Gọi đồng bộ và bất đồng bộ</h2>
+<table>
+<tr><th></th><th>Đồng bộ (RequestResponse)</th><th>Bất đồng bộ (Event)</th></tr>
+<tr><td>Ai dùng</td><td>API Gateway, gọi trực tiếp bằng SDK</td><td>S3, SNS, EventBridge</td></tr>
+<tr><td>Người gọi chờ?</td><td>Có, nhận kết quả trả về</td><td>Không, Lambda xếp hàng sự kiện rồi xử lý sau</td></tr>
+<tr><td>Khi lỗi</td><td>Người gọi nhận lỗi, tự quyết định thử lại</td><td>Lambda tự thử lại (mặc định 2 lần), rồi gửi vào DLQ / destination nếu có</td></tr>
+</table>
+<p>SQS là trường hợp thứ ba: Lambda <b>tự kéo</b> tin nhắn từ hàng đợi (event source mapping), xem bài {{n:bat-dong-bo}}.</p>
+
+<quiz q="Bạn đặt việc tạo boto3 client và mở kết nối database ở đâu?">
+- Trong handler, để mỗi request có kết nối mới sạch sẽ
++ Ở cấp module (ngoài handler), để dùng lại cho các request sau trên cùng môi trường
+- Trong biến môi trường
+- Trong một hàm Lambda khác
+? Code ngoài handler chạy một lần trong pha INIT. Client và kết nối tạo ở đó được dùng lại, giảm độ trễ và số kết nối tới database.
+</quiz>
+<quiz q="Hàm có memory 128 MB chạy chậm. Tăng lên 1024 MB thì sao?">
+- Không đổi gì vì code không dùng nhiều RAM
++ Thường nhanh hơn rõ rệt vì CPU được cấp tăng theo memory, và có khi còn rẻ hơn vì chạy ngắn hơn
+- Chắc chắn đắt gấp 8 lần
+- Lambda không cho tăng memory
+? CPU tỉ lệ với memory. Code tốn CPU (parse JSON lớn, pydantic, mã hoá) chạy nhanh hơn nhiều. Tiền = thời gian × memory, nên nếu thời gian giảm đủ nhiều thì tổng tiền có thể giảm.
+</quiz>
+<quiz q="Biến toàn cục nào sau đây là AN TOÀN trong Lambda?">
++ Một boto3 client tạo ở cấp module
+- Một dict lưu thông tin user của request hiện tại
+- Một list cộng dồn lỗi của request đang xử lý
+- Biến đếm số task của người dùng hiện tại
+? Chỉ những thứ giống nhau cho mọi request mới được để toàn cục. Dữ liệu của từng request phải là biến cục bộ trong handler.
+</quiz>
+
+<details class="ex"><summary>Quan sát cold start bằng mắt</summary>
+<p>Sau khi làm xong bài tiếp theo (tạo được hàm), thêm đoạn sau vào hàm và gọi thử nhiều lần liên tục, rồi chờ 20 phút gọi lại:</p>
+<pre lang="py">
+import time
+import uuid
+
+ENV_ID = str(uuid.uuid4())[:8]     # sinh ra một lần mỗi môi trường
+STARTED = time.time()
+count = 0
+
+
+def handler(event, context):
+    global count
+    count += 1
+    return {
+        "env": ENV_ID,
+        "request_trong_env": count,
+        "env_song_duoc_giay": round(time.time() - STARTED, 1),
+    }
+</pre>
+<p>Trả lời: khi nào <code>env</code> đổi? Vì sao <code>request_trong_env</code> tăng dần? Mở log CloudWatch, tìm dòng <code>REPORT</code> có chữ <code>Init Duration</code>: dòng đó ứng với lần nào?</p>
+<details class="sol"><summary>Giải thích</summary>
+<p>Gọi liên tục thì cùng một môi trường được dùng lại nên <code>env</code> giữ nguyên và bộ đếm tăng. Sau một thời gian không gọi, môi trường bị thu hồi, lần gọi sau là cold start với <code>env</code> mới và bộ đếm về 1. Dòng <code>REPORT</code> chỉ có <code>Init Duration</code> ở lần cold start:</p>
+<pre lang="out" sim="1">
+REPORT RequestId: 3f1c... Duration: 2.11 ms Billed Duration: 3 ms Memory Size: 128 MB Max Memory Used: 38 MB Init Duration: 98.42 ms
+REPORT RequestId: 8a02... Duration: 1.20 ms Billed Duration: 2 ms Memory Size: 128 MB Max Memory Used: 38 MB
+</pre>
+<p>Nếu gọi đồng thời nhiều request (ví dụ mở 5 tab cùng lúc), bạn sẽ thấy nhiều <code>env</code> khác nhau: Lambda tạo thêm môi trường để xử lý song song.</p>
+</details>
+</details>

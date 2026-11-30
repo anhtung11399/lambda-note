@@ -1,0 +1,307 @@
+<h2>Powertools là gì, vì sao dự án nào cũng dùng</h2>
+<p><b>Powertools for AWS Lambda (Python)</b> là thư viện mã nguồn mở do AWS duy trì, gom các việc lặp đi lặp lại trong mọi hàm Lambda: log có cấu trúc, đo đạc, tracing, router cho API, đọc secret có cache, chống xử lý trùng, xử lý lô SQS. Hầu như dự án Lambda Python nghiêm túc nào cũng dùng nó.</p>
+<table>
+<tr><th>Tiện ích</th><th>Thay cho</th></tr>
+<tr><td><b>Logger</b></td><td><code>logging</code> thường: thêm JSON, request id, cold start, correlation id</td></tr>
+<tr><td><b>Event Handler</b> (<code>APIGatewayRestResolver</code>...)</td><td>Router tự viết ở bài trước, cộng validation và CORS</td></tr>
+<tr><td><b>Tracer</b></td><td>Tự gọi X-Ray SDK để vẽ thời gian từng bước</td></tr>
+<tr><td><b>Metrics</b></td><td>Gọi <code>put_metric_data</code> (chậm, tốn tiền), dùng định dạng EMF ghi qua log</td></tr>
+<tr><td><b>Parameters</b></td><td>Tự gọi Secrets Manager / Parameter Store và tự cache</td></tr>
+<tr><td><b>Idempotency</b></td><td>Tự viết bảng chống trùng request</td></tr>
+<tr><td><b>Batch</b></td><td>Tự xử lý lỗi từng phần khi đọc SQS</td></tr>
+<tr><td><b>Event source data classes</b>, <b>Parser</b></td><td>Đọc dict event bằng tay</td></tr>
+</table>
+
+<h2>Cài đặt</h2>
+<p>Hai cách, chọn một:</p>
+<ul>
+<li><b>Layer do AWS phát hành</b>: không cần đóng gói, gắn ARN layer vào hàm. ARN có dạng <code>arn:aws:lambda:ap-southeast-1:017000801446:layer:AWSLambdaPowertoolsPythonV3-python313-arm64:&lt;phiên bản&gt;</code>. Lấy số phiên bản mới nhất trong trang tài liệu Powertools, mục "Lambda Layer".</li>
+<li><b>Cài bằng pip</b> và đóng gói cùng code: <code>aws-lambda-powertools[tracer]</code> trong <code>requirements.txt</code>. Dễ cố định phiên bản, dễ chạy test ở máy.</li>
+</ul>
+<pre lang="ps">
+pip install "aws-lambda-powertools[tracer]" pydantic
+</pre>
+<p>Ở máy bạn vẫn nên <code>pip install</code> để VS Code gợi ý code và chạy test, kể cả khi trên Lambda dùng layer.</p>
+<p>Cấu hình qua biến môi trường của hàm:</p>
+<pre lang="yaml" file="template.yaml (đoạn)">
+Environment:
+  Variables:
+    POWERTOOLS_SERVICE_NAME: tasks-api          # tên dịch vụ, xuất hiện trong log và metrics
+    POWERTOOLS_METRICS_NAMESPACE: QuanLyCongViec
+    POWERTOOLS_LOG_LEVEL: INFO
+    POWERTOOLS_LOGGER_LOG_EVENT: "false"         # true để log toàn bộ event (chỉ bật ở dev, có thể chứa dữ liệu nhạy cảm)
+</pre>
+
+<h2>Logger: log JSON có ngữ cảnh</h2>
+<pre lang="py" file="app.py">
+from aws_lambda_powertools import Logger
+from aws_lambda_powertools.logging import correlation_paths
+
+logger = Logger()   # đọc POWERTOOLS_SERVICE_NAME
+
+
+@logger.inject_lambda_context(correlation_id_path=correlation_paths.API_GATEWAY_REST, clear_state=True)
+def handler(event, context):
+    logger.append_keys(user_id="8c2f6a1e")          # thêm khoá vào mọi dòng log sau đó
+    logger.info("Tạo công việc", extra={"title_length": 12})
+    try:
+        1 / 0
+    except ZeroDivisionError:
+        logger.exception("Tính điểm thất bại")
+    return {"statusCode": 200, "body": "ok"}
+</pre>
+<pre lang="out" sim="1">
+{"level":"INFO","location":"handler:10","message":"Tạo công việc","timestamp":"2025-03-01 02:50:11,512+0000","service":"tasks-api","cold_start":true,"function_name":"tasks-api-dev","function_memory_size":"512","function_arn":"arn:aws:lambda:ap-southeast-1:111111111111:function:tasks-api-dev","function_request_id":"6c1b5a9e-...","correlation_id":"c6af9ac6-7b61-11e6-9a41-93e8deadbeef","user_id":"8c2f6a1e","title_length":12}
+{"level":"ERROR","location":"handler:14","message":"Tính điểm thất bại","exception":"Traceback (most recent call last):\n ... ZeroDivisionError: division by zero","exception_name":"ZeroDivisionError", ... }
+</pre>
+<p>Nhờ mỗi dòng là JSON, CloudWatch Logs Insights lọc được kiểu <code>filter user_id = "8c2f6a1e" and level = "ERROR"</code> trong vài giây (bài {{n:giam-sat}}). <code>correlation_id</code> lấy từ request id của API Gateway, giúp nối log của cả chuỗi xử lý.</p>
+<aside class="warn"><p><code>clear_state=True</code> xoá các khoá đã <code>append_keys</code> sau mỗi request. Thiếu nó, <code>user_id</code> của request trước có thể dính sang log của request sau trên cùng môi trường (nhớ lại bài {{n:lambda-hoat-dong}} về biến toàn cục).</p></aside>
+
+<h2>Event Handler: API gọn gàng</h2>
+<pre lang="py" file="src/app.py">
+from typing import Annotated
+
+from aws_lambda_powertools import Logger, Metrics, Tracer
+from aws_lambda_powertools.event_handler import APIGatewayRestResolver, CORSConfig, Response, content_types
+from aws_lambda_powertools.event_handler.exceptions import NotFoundError, ServiceError
+from aws_lambda_powertools.event_handler.openapi.params import Path, Query
+from aws_lambda_powertools.logging import correlation_paths
+from aws_lambda_powertools.metrics import MetricUnit
+from pydantic import BaseModel, Field
+
+logger = Logger()
+tracer = Tracer()
+metrics = Metrics()
+
+cors = CORSConfig(allow_origin="http://localhost:4200", extra_origins=["https://main.d1abcd.amplifyapp.com"], max_age=300)
+app = APIGatewayRestResolver(cors=cors, enable_validation=True)
+
+DB: dict[int, dict] = {}
+
+
+class TaskIn(BaseModel):
+    title: str = Field(min_length=1, max_length=200)
+    description: str | None = None
+
+
+class TaskOut(BaseModel):
+    id: int
+    title: str
+    description: str | None
+    owner_id: str
+    done: bool = False
+
+
+def current_sub() -> str:
+    claims = app.current_event.request_context.authorizer.claims or {}
+    sub = claims.get("sub")
+    if not sub:
+        raise ServiceError(401, "Chưa đăng nhập")
+    return sub
+
+
+@app.get("/tasks")
+@tracer.capture_method
+def list_tasks(
+    limit: Annotated[int, Query(ge=1, le=100)] = 20,
+    offset: Annotated[int, Query(ge=0)] = 0,
+) -> dict:
+    sub = current_sub()
+    mine = [t for t in DB.values() if t["owner_id"] == sub]
+    return {"items": mine[offset:offset + limit]}
+
+
+@app.post("/tasks")
+def create_task(task: TaskIn) -> tuple[TaskOut, int]:     # body JSON được kiểm tra bằng TaskIn
+    new = TaskOut(id=len(DB) + 1, owner_id=current_sub(), **task.model_dump())
+    DB[new.id] = new.model_dump()
+    metrics.add_metric(name="TaskCreated", unit=MetricUnit.Count, value=1)
+    return new, 201
+
+
+@app.get("/tasks/<task_id>")
+def get_task(task_id: Annotated[int, Path(gt=0)]) -> TaskOut:   # "abc" -> 422 tự động
+    task = DB.get(task_id)
+    if not task or task["owner_id"] != current_sub():
+        raise NotFoundError(f"Không có công việc {task_id}")
+    return TaskOut(**task)
+
+
+class DomainError(Exception):
+    def __init__(self, status: int, code: str, message: str):
+        self.status, self.code, self.message = status, code, message
+
+
+@app.exception_handler(DomainError)
+def handle_domain_error(ex: DomainError):
+    return Response(
+        status_code=ex.status,
+        content_type=content_types.APPLICATION_JSON,
+        body={"error": {"code": ex.code, "message": ex.message}},
+    )
+
+
+@logger.inject_lambda_context(correlation_id_path=correlation_paths.API_GATEWAY_REST, clear_state=True)
+@tracer.capture_lambda_handler
+@metrics.log_metrics(capture_cold_start_metric=True)
+def handler(event, context):
+    return app.resolve(event, context)
+</pre>
+<ul>
+<li>Path param viết <code>&lt;task_id&gt;</code> trong route và nhận làm tham số hàm. Kiểu <code>int</code> được tự chuyển và kiểm tra khi bật <code>enable_validation</code>.</li>
+<li>Tham số có kiểu là model pydantic (như <code>task: TaskIn</code>) được lấy từ body JSON. Sai dữ liệu tự trả <b>422</b> kèm chi tiết.</li>
+<li>Trả dict hoặc model thì thành JSON 200. Trả tuple <code>(body, status)</code> để đổi mã.</li>
+<li>Exception có sẵn: <code>BadRequestError</code> (400), <code>UnauthorizedError</code> (401), <code>NotFoundError</code> (404), <code>InternalServerError</code> (500), hoặc <code>ServiceError(mã, thông_báo)</code> cho mã bất kỳ.</li>
+<li><code>cors</code> tự thêm header CORS vào mọi response, kể cả response lỗi, và tự trả lời preflight OPTIONS nếu nó tới Lambda.</li>
+</ul>
+<table>
+<tr><th>API Gateway của bạn</th><th>Resolver dùng</th><th>correlation path</th></tr>
+<tr><td>REST API (v1)</td><td><code>APIGatewayRestResolver</code></td><td><code>API_GATEWAY_REST</code></td></tr>
+<tr><td>HTTP API (v2)</td><td><code>APIGatewayHttpResolver</code></td><td><code>API_GATEWAY_HTTP</code></td></tr>
+<tr><td>Function URL</td><td><code>LambdaFunctionUrlResolver</code></td><td><code>LAMBDA_FUNCTION_URL</code></td></tr>
+<tr><td>ALB</td><td><code>ALBResolver</code></td><td><code>APPLICATION_LOAD_BALANCER</code></td></tr>
+</table>
+<aside class="warn"><p>Chọn sai resolver (ví dụ dùng <code>APIGatewayRestResolver</code> cho HTTP API) thì router không tìm thấy route nào và trả 404 cho mọi request. Đây là lỗi hay gặp khi copy code giữa các dự án.</p></aside>
+
+<h3>Chia route ra nhiều file</h3>
+<pre lang="py" file="src/routes/projects.py">
+from aws_lambda_powertools.event_handler.api_gateway import Router
+
+router = Router()
+
+
+@router.get("/")
+def list_projects():
+    return {"items": []}
+
+
+@router.get("/<project_id>")
+def get_project(project_id: int):
+    return {"id": project_id}
+</pre>
+<pre lang="py" file="src/app.py (đoạn)">
+from routes import projects, tasks
+
+app.include_router(tasks.router, prefix="/tasks")
+app.include_router(projects.router, prefix="/projects")
+</pre>
+
+<h3>Sinh tài liệu OpenAPI miễn phí</h3>
+<p>Khi bật <code>enable_validation</code>, Powertools biết hết route, tham số, model. Bạn có thể bật Swagger UI cho môi trường dev:</p>
+<pre lang="py">
+import os
+if os.environ.get("STAGE") == "dev":
+    app.enable_swagger(path="/swagger", title="Tasks API")
+</pre>
+<p>Thêm route <code>/swagger</code> trên API Gateway trỏ vào hàm, mở trình duyệt là có trang tài liệu, đội Angular xem được các API và định dạng.</p>
+
+<h2>Tracer: thấy request chậm ở bước nào</h2>
+<p>Bật <b>Active tracing</b> cho hàm (Console: Configuration, Monitoring and operations tools, hoặc <code>Tracing: Active</code> trong SAM). Tracer tự ghi thời gian của handler, của từng hàm có <code>@tracer.capture_method</code>, và của mọi lời gọi boto3 / requests.</p>
+<pre lang="py">
+@tracer.capture_method
+def load_report(project_id: int):
+    tracer.put_annotation(key="project_id", value=project_id)   # lọc trace theo project_id được
+    ...
+</pre>
+<p>Trên X-Ray (CloudWatch, mục Traces) bạn thấy biểu đồ dạng thác nước: handler 820 ms, trong đó Secrets Manager 45 ms, truy vấn SQL 700 ms. Biết ngay phải tối ưu chỗ nào.</p>
+
+<h2>Metrics: đo nghiệp vụ</h2>
+<p>Metrics ghi số đo dạng <b>EMF</b> (Embedded Metric Format) vào log, CloudWatch tự tách thành metric. Không cần gọi API, không làm chậm hàm.</p>
+<pre lang="py">
+metrics.add_dimension(name="environment", value="dev")
+metrics.add_metric(name="TaskCreated", unit=MetricUnit.Count, value=1)
+metrics.add_metric(name="ReportRows", unit=MetricUnit.Count, value=len(rows))
+</pre>
+<p>Vào CloudWatch, Metrics, namespace <code>QuanLyCongViec</code> để vẽ biểu đồ "số công việc tạo mỗi giờ", đặt alarm khi giảm bất thường.</p>
+<aside class="warn"><p>Mỗi tổ hợp dimension là một metric riêng, mỗi metric tính tiền hằng tháng. Không dùng giá trị có vô số khả năng (user id, task id) làm dimension.</p></aside>
+
+<h2>Parameters: đọc secret và cấu hình có cache</h2>
+<pre lang="py">
+from aws_lambda_powertools.utilities import parameters
+
+# Secret dạng JSON {"username": "...", "password": "...", "host": "...", "port": 5432, "dbname": "..."}
+db = parameters.get_secret("prod/app/db", transform="json", max_age=300)   # cache 5 phút trong môi trường
+
+# Parameter Store (SSM)
+feature_flags = parameters.get_parameter("/app/dev/feature-flags", transform="json", max_age=60)
+api_key = parameters.get_parameter("/app/dev/payment-key", decrypt=True)   # SecureString
+</pre>
+<p>Gọi bao nhiêu lần cũng chỉ hỏi AWS tối đa một lần mỗi <code>max_age</code> giây. Execution role cần quyền <code>secretsmanager:GetSecretValue</code> / <code>ssm:GetParameter</code> (và <code>kms:Decrypt</code> nếu dùng khoá KMS riêng).</p>
+
+<h2>Idempotency: bấm hai lần, chỉ tạo một đơn</h2>
+<p>Người dùng bấm "Thanh toán" hai lần, mạng chập chờn làm Angular gửi lại request, SQS giao một tin hai lần. Hàm <b>idempotent</b> cho cùng kết quả dù bị gọi nhiều lần. Powertools lưu kết quả lần đầu vào bảng DynamoDB, lần gọi trùng trả lại kết quả đã lưu.</p>
+<pre lang="py">
+from aws_lambda_powertools.utilities.idempotency import (
+    DynamoDBPersistenceLayer, IdempotencyConfig, idempotent_function,
+)
+
+persistence = DynamoDBPersistenceLayer(table_name="IdempotencyTable")
+config = IdempotencyConfig(expires_after_seconds=3600)
+
+
+@app.post("/payments")
+def create_payment():
+    key = app.current_event.headers.get("idempotency-key")   # Angular sinh uuid cho mỗi lần thanh toán
+    if not key:
+        raise ServiceError(400, "Thiếu Idempotency-Key")
+    return charge(payment={"key": key, "body": app.current_event.json_body})
+
+
+@idempotent_function(data_keyword_argument="payment", config=config, persistence_store=persistence)
+def charge(payment: dict) -> dict:
+    ...  # gọi cổng thanh toán, ghi DB
+    return {"status": "paid"}
+</pre>
+<p>Cần tạo bảng DynamoDB có khoá chính <code>id</code> (kiểu String), bật TTL trên thuộc tính <code>expiration</code>. Trong code handler cũng cần gọi <code>config.register_lambda_context(context)</code> để Powertools biết thời gian còn lại.</p>
+
+<h2>Event source data classes: đọc event có gợi ý kiểu</h2>
+<pre lang="py">
+from aws_lambda_powertools.utilities.data_classes import S3Event, SQSEvent, event_source
+
+
+@event_source(data_class=S3Event)
+def handler(event: S3Event, context):
+    for record in event.records:
+        print(record.s3.bucket.name, record.s3.get_object.key)   # VS Code gợi ý từng thuộc tính
+</pre>
+
+<quiz q="Dự án dùng HTTP API (v2) nhưng code dùng APIGatewayRestResolver. Chuyện gì xảy ra?">
+- Vẫn chạy bình thường
++ Router không khớp được route, mọi request nhận 404 hoặc lỗi phân tích event
+- Chỉ mất header CORS
+- Powertools tự nhận diện và chuyển đổi
+? Mỗi resolver đọc một định dạng event riêng. HTTP API phải dùng APIGatewayHttpResolver.
+</quiz>
+<quiz q="Vì sao Metrics của Powertools không làm chậm hàm như gọi CloudWatch put_metric_data?">
++ Nó ghi số đo vào log theo định dạng EMF, CloudWatch tự tách thành metric
+- Nó gửi metric bất đồng bộ bằng thread riêng
+- Nó chỉ ghi metric khi hàm lỗi
+- Nó lưu metric vào DynamoDB
+? EMF là một dòng log JSON đặc biệt. Không có lời gọi mạng nào trong lúc hàm chạy.
+</quiz>
+
+<details class="ex"><summary>Chuyển API ở bài trước sang Powertools</summary>
+<p>Viết lại API công việc ở bài {{n:to-chuc-code}} bằng <code>APIGatewayRestResolver</code>: giữ nguyên service và repository, chỉ thay router và handler. Yêu cầu:</p>
+<ul>
+<li>Bật <code>enable_validation</code>, dùng <code>TaskCreate</code> / <code>TaskUpdate</code> làm tham số body.</li>
+<li>Exception handler cho <code>AppError</code> trả đúng cấu trúc lỗi cũ <code>{"error": {"code", "message", "requestId"}}</code>.</li>
+<li>Log JSON có <code>user_id</code> ở mọi dòng, metric <code>TaskCreated</code>.</li>
+</ul>
+<details class="sol"><summary>Phần khác biệt chính</summary>
+<pre lang="py">
+@app.exception_handler(AppError)
+def on_app_error(ex: AppError):
+    rid = app.current_event.request_context.request_id
+    return Response(ex.status, content_types.APPLICATION_JSON,
+                    {"error": {"code": ex.code, "message": ex.message, "requestId": rid}})
+
+
+@app.patch("/tasks/<task_id>")
+def update_task(task_id: int, data: TaskUpdate):
+    user = user_from_claims(app.current_event.request_context.authorizer.claims)
+    logger.append_keys(user_id=user.sub)
+    return service.update(user, task_id, data)
+</pre>
+<p>Hàm <code>user_from_claims</code> là <code>current_user</code> của bài trước, sửa để nhận thẳng dict claims thay vì <code>Request</code>.</p>
+</details>
+</details>

@@ -1,0 +1,206 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Bài 01: Tài khoản AWS, IAM và AWS CLI trên Windows · Lambda Python từ A đến Z</title>
+<meta name="description" content="Region, IAM user / role / policy, đăng nhập bằng IAM Identity Center (SSO), cài AWS CLI, profile, kiểm tra quyền, những thứ cần xin quyền khi vào dự án.">
+<meta name="theme-color" content="#EC7211">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+<script src="theme.js"></script>
+<script src="app.js" defer></script>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs><marker id="ar" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" class="mk"/></marker></defs></svg>
+<header class="top">
+  <button class="menu" type="button" aria-label="Mở danh sách bài"><span></span><span></span><span></span></button>
+  <a class="brand" href="index.html"><img src="favicon.svg" alt="" width="28" height="28">Lambda <b>Python</b></a>
+  <nav class="topnav"><a href="index.html#lo-trinh">Lộ trình</a><a href="lenh-hay-dung.html">Lệnh hay dùng</a><a href="loi-thuong-gap.html">Lỗi thường gặp</a><a href="thuat-ngu.html">Thuật ngữ</a></nav>
+  <button class="theme" type="button" aria-label="Đổi giao diện sáng / tối"><svg viewBox="0 0 24 24" width="20" height="20"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z" fill="currentColor"/></svg></button>
+</header>
+<div class="layout">
+  <aside class="side" aria-label="Danh sách bài">
+    <div class="prog"><div class="prog-t"><span>Tiến độ</span><b class="prog-n">0/27</b></div><div class="prog-b"><i></i></div></div>
+    <div class="sb-phase"><div class="sb-ph" style="--pc:#64748b"><span>Chặng 0</span> Khởi động</div><ol><li><a href="lo-trinh.html" data-slug="lo-trinh"><i class="dot"></i><span class="no">00</span><span class="tx">Serverless và kiến trúc dự án của bạn</span></a></li><li><a href="aws-nen-tang.html" data-slug="aws-nen-tang" aria-current="page"><i class="dot"></i><span class="no">01</span><span class="tx">Tài khoản AWS, IAM và AWS CLI trên Windows</span></a></li></ol></div><div class="sb-phase"><div class="sb-ph" style="--pc:#3776ab"><span>Chặng 1</span> Python cho Lambda</div><ol><li><a href="python-co-ban.html" data-slug="python-co-ban"><i class="dot"></i><span class="no">02</span><span class="tx">Python nhanh cho người đã biết TypeScript</span></a></li><li><a href="python-backend.html" data-slug="python-backend"><i class="dot"></i><span class="no">03</span><span class="tx">Python viết backend: typing, pydantic, lỗi, logging</span></a></li></ol></div><div class="sb-phase"><div class="sb-ph" style="--pc:#ec7211"><span>Chặng 2</span> Lambda và API</div><ol><li><a href="lambda-hoat-dong.html" data-slug="lambda-hoat-dong"><i class="dot"></i><span class="no">04</span><span class="tx">Lambda chạy thế nào</span></a></li><li><a href="ham-dau-tien.html" data-slug="ham-dau-tien"><i class="dot"></i><span class="no">05</span><span class="tx">Hàm Lambda đầu tiên: Console, CLI và log</span></a></li><li><a href="api-gateway.html" data-slug="api-gateway"><i class="dot"></i><span class="no">06</span><span class="tx">API Gateway + Lambda: từ request tới response</span></a></li><li><a href="to-chuc-code.html" data-slug="to-chuc-code"><i class="dot"></i><span class="no">07</span><span class="tx">Tổ chức code một API Lambda thật</span></a></li><li><a href="powertools.html" data-slug="powertools"><i class="dot"></i><span class="no">08</span><span class="tx">Powertools for AWS Lambda (Python)</span></a></li></ol></div><div class="sb-phase"><div class="sb-ph" style="--pc:#059669"><span>Chặng 3</span> Dữ liệu với RDS</div><ol><li><a href="vpc-rds.html" data-slug="vpc-rds"><i class="dot"></i><span class="no">09</span><span class="tx">Mạng cho RDS: VPC, security group, Lambda trong VPC</span></a></li><li><a href="python-postgres.html" data-slug="python-postgres"><i class="dot"></i><span class="no">10</span><span class="tx">Lambda nói chuyện với RDS: kết nối, truy vấn, transaction</span></a></li><li><a href="rds-tu-windows.html" data-slug="rds-tu-windows"><i class="dot"></i><span class="no">11</span><span class="tx">Kết nối RDS từ máy Windows</span></a></li><li><a href="migration-du-lieu.html" data-slug="migration-du-lieu"><i class="dot"></i><span class="no">12</span><span class="tx">Migration, dữ liệu mẫu và tối ưu truy vấn</span></a></li></ol></div><div class="sb-phase"><div class="sb-ph" style="--pc:#dc2626"><span>Chặng 4</span> Cognito và Angular</div><ol><li><a href="cognito.html" data-slug="cognito"><i class="dot"></i><span class="no">13</span><span class="tx">Cognito: user pool, token và nhóm</span></a></li><li><a href="phan-quyen-api.html" data-slug="phan-quyen-api"><i class="dot"></i><span class="no">14</span><span class="tx">Bảo vệ API: authorizer, claims và phân quyền</span></a></li><li><a href="angular-amplify.html" data-slug="angular-amplify"><i class="dot"></i><span class="no">15</span><span class="tx">Angular gọi API Lambda qua Amplify</span></a></li></ol></div><div class="sb-phase"><div class="sb-ph" style="--pc:#7c3aed"><span>Chặng 5</span> Đóng gói, deploy, vận hành</div><ol><li><a href="dong-goi.html" data-slug="dong-goi"><i class="dot"></i><span class="no">16</span><span class="tx">Đóng gói thư viện trên Windows: zip, layer, container</span></a></li><li><a href="sam.html" data-slug="sam"><i class="dot"></i><span class="no">17</span><span class="tx">Hạ tầng dạng code với AWS SAM</span></a></li><li><a href="amplify-backend.html" data-slug="amplify-backend"><i class="dot"></i><span class="no">18</span><span class="tx">Lambda Python trong dự án Amplify (Gen 1 và Gen 2)</span></a></li><li><a href="test.html" data-slug="test"><i class="dot"></i><span class="no">19</span><span class="tx">Test Lambda: pytest, moto, database thật, debug</span></a></li><li><a href="ci-cd.html" data-slug="ci-cd"><i class="dot"></i><span class="no">20</span><span class="tx">Nhiều môi trường và CI/CD</span></a></li><li><a href="giam-sat.html" data-slug="giam-sat"><i class="dot"></i><span class="no">21</span><span class="tx">Giám sát và gỡ lỗi production</span></a></li><li><a href="hieu-nang-chi-phi.html" data-slug="hieu-nang-chi-phi"><i class="dot"></i><span class="no">22</span><span class="tx">Hiệu năng và chi phí</span></a></li><li><a href="bat-dong-bo.html" data-slug="bat-dong-bo"><i class="dot"></i><span class="no">23</span><span class="tx">Việc chạy nền: SQS, EventBridge, S3, Step Functions</span></a></li><li><a href="bao-mat.html" data-slug="bao-mat"><i class="dot"></i><span class="no">24</span><span class="tx">Bảo mật cho API serverless</span></a></li></ol></div><div class="sb-phase"><div class="sb-ph" style="--pc:#0f766e"><span>Chặng 6</span> Dự án thật</div><ol><li><a href="du-an.html" data-slug="du-an"><i class="dot"></i><span class="no">25</span><span class="tx">Dự án: hệ thống &quot;Quản lý công việc&quot; từ A đến Z</span></a></li><li><a href="vao-du-an.html" data-slug="vao-du-an"><i class="dot"></i><span class="no">26</span><span class="tx">Ngày đầu vào dự án Amplify có sẵn</span></a></li></ol></div><div class="sb-phase"><div class="sb-ph" style="--pc:#64748b"><span>Tra cứu</span></div><ol><li><a href="lenh-hay-dung.html"><i class="dot plain"></i><span class="tx">Lệnh hay dùng hằng ngày</span></a></li><li><a href="loi-thuong-gap.html"><i class="dot plain"></i><span class="tx">Lỗi thường gặp và cách sửa</span></a></li><li><a href="thuat-ngu.html"><i class="dot plain"></i><span class="tx">Từ điển thuật ngữ serverless</span></a></li></ol></div>
+  </aside>
+  <div class="scrim"></div>
+  <main id="main"><article class="lesson" data-slug="aws-nen-tang">
+  <header class="l-head">
+    <div class="l-meta"><span class="ph" style="--pc:#64748b">Chặng 0 · Khởi động</span><span>Bài 01</span><span>45 phút đọc + làm bài</span></div>
+    <h1>Tài khoản AWS, IAM và AWS CLI trên Windows</h1>
+    <p class="lead">Region, IAM user / role / policy, đăng nhập bằng IAM Identity Center (SSO), cài AWS CLI, profile, kiểm tra quyền, những thứ cần xin quyền khi vào dự án.</p>
+    <div class="goals"><b>Học xong bài này bạn sẽ:</b><ul><li>Cài và cấu hình AWS CLI trên Windows với nhiều profile</li><li>Đọc hiểu một IAM policy</li><li>Biết cần xin team những quyền gì</li></ul></div>
+  </header>
+  <div class="prose"><h2 id="region-va-tai-khoan"><a href="#region-va-tai-khoan" class="anchor" aria-hidden="true">#</a>Region và tài khoản</h2>
+<p>AWS chia thế giới thành các <b>region</b> (vùng), mỗi region là một cụm trung tâm dữ liệu ở một thành phố: <code>ap-southeast-1</code> (Singapore), <code>ap-northeast-1</code> (Tokyo), <code>us-east-1</code> (Bắc Virginia)... Hầu hết tài nguyên (Lambda, RDS, Cognito, API Gateway) <b>thuộc về một region</b>. Bạn tạo Lambda ở Singapore thì lúc xem Console mà đang chọn Tokyo sẽ không thấy nó.</p>
+<aside class="warn"><p>Lỗi kinh điển của người mới: "Hàm của tôi biến mất!". Thật ra Console đang ở region khác. Luôn nhìn góc trên bên phải Console trước khi hoảng.</p></aside>
+<p>Một <b>tài khoản AWS</b> (account, mã 12 chữ số) là một ranh giới về tiền và quyền. Công ty thường có nhiều tài khoản: một cho dev, một cho staging, một cho production, quản lý chung bằng AWS Organizations. Đó là lý do bạn có thể cần đăng nhập vào nhiều tài khoản khác nhau.</p>
+
+<h2 id="iam-ai-duoc-lam-gi"><a href="#iam-ai-duoc-lam-gi" class="anchor" aria-hidden="true">#</a>IAM: ai được làm gì</h2>
+<p><b>IAM</b> (Identity and Access Management) quyết định ai được gọi API nào của AWS trên tài nguyên nào. Mọi thứ trong AWS, kể cả việc Lambda đọc Secrets Manager, đều đi qua IAM.</p>
+<table>
+<tr><th>Khái niệm</th><th>Là gì</th><th>Ví dụ</th></tr>
+<tr><td><b>IAM user</b></td><td>Một danh tính lâu dài, có mật khẩu và / hoặc access key</td><td>Cách cũ. Ngày nay công ty thường dùng SSO thay vì tạo user cho từng người</td></tr>
+<tr><td><b>IAM role</b></td><td>Một "chiếc mũ quyền" mà người hoặc dịch vụ đội lên tạm thời, nhận về thông tin đăng nhập tạm có hạn</td><td>Role của Lambda (execution role), role của developer khi đăng nhập SSO</td></tr>
+<tr><td><b>Policy</b></td><td>Tài liệu JSON liệt kê quyền được phép / bị cấm</td><td>Cho phép <code>secretsmanager:GetSecretValue</code> trên một secret</td></tr>
+<tr><td><b>IAM Identity Center</b> (SSO)</td><td>Đăng nhập một lần, chọn tài khoản và role muốn dùng</td><td>Trang đăng nhập dạng <code>https://ten-cong-ty.awsapps.com/start</code></td></tr>
+</table>
+<h3>Đọc một policy</h3>
+<div class="code"><div class="code-h"><span>policy.json</span><button class="copy" type="button">Sao chép</button></div><pre><code>{
+  <span class="s">&quot;Version&quot;</span>: <span class="s">&quot;2012-10-17&quot;</span>,
+  <span class="s">&quot;Statement&quot;</span>: [
+    {
+      <span class="s">&quot;Effect&quot;</span>: <span class="s">&quot;Allow&quot;</span>,
+      <span class="s">&quot;Action&quot;</span>: [<span class="s">&quot;secretsmanager:GetSecretValue&quot;</span>],
+      <span class="s">&quot;Resource&quot;</span>: <span class="s">&quot;arn:aws:secretsmanager:ap-southeast-1:123456789012:secret:prod/app/db-AbCdEf&quot;</span>
+    },
+    {
+      <span class="s">&quot;Effect&quot;</span>: <span class="s">&quot;Allow&quot;</span>,
+      <span class="s">&quot;Action&quot;</span>: [<span class="s">&quot;logs:CreateLogGroup&quot;</span>, <span class="s">&quot;logs:CreateLogStream&quot;</span>, <span class="s">&quot;logs:PutLogEvents&quot;</span>],
+      <span class="s">&quot;Resource&quot;</span>: <span class="s">&quot;*&quot;</span>
+    }
+  ]
+}</code></pre></div>
+<ul>
+<li><b>Effect</b>: <code>Allow</code> hoặc <code>Deny</code>. Mặc định mọi thứ đều bị cấm. <code>Deny</code> tường minh thắng mọi <code>Allow</code>.</li>
+<li><b>Action</b>: tên API, dạng <code>dịch-vụ:TênHành-Động</code>. Có thể dùng <code>*</code> như <code>s3:Get*</code>.</li>
+<li><b>Resource</b>: ARN (Amazon Resource Name) của tài nguyên. ARN là "địa chỉ đầy đủ" của mọi thứ trong AWS: <code>arn:aws:dịch-vụ:region:tài-khoản:loại/tên</code>.</li>
+</ul>
+<aside class="real"><p>Khi Lambda báo lỗi <code>AccessDeniedException: User: arn:aws:sts::123456789012:assumed-role/my-fn-role-abc/my-fn is not authorized to perform: secretsmanager:GetSecretValue on resource: ...</code>, câu đó đọc là: role <code>my-fn-role-abc</code> (role của hàm) thiếu quyền <code>GetSecretValue</code> trên secret đó. Cách sửa: thêm statement vào policy của role, không phải sửa code.</p></aside>
+
+<h3>Execution role của Lambda</h3>
+<p>Mỗi hàm Lambda có một <b>execution role</b>. Code của bạn chạy với quyền của role đó. <code>boto3</code> (thư viện AWS cho Python) tự lấy thông tin đăng nhập tạm của role, bạn <b>không bao giờ</b> đặt access key trong code Lambda.</p>
+<figure class="dg"><svg viewBox="0 0 703.5200000000001 86" style="min-width:600px;max-width:703.5200000000001px" role="img" aria-label="Lambda gọi dịch vụ AWS khác bằng quyền của execution role"><g class="nd go"><rect x="10" y="10" width="116" height="66" rx="10"/><text x="68" y="40" class="tt" text-anchor="middle">Lambda</text><text x="68" y="58" class="ts" text-anchor="middle">boto3</text></g><line x1="128" y1="43" x2="313.44000000000005" y2="43" class="ln" marker-end="url(#ar)"/><text x="221.72000000000003" y="34" class="tl" text-anchor="middle">thông tin đăng nhập tạm</text><g class="nd ext"><rect x="317.44000000000005" y="10" width="116" height="66" rx="10"/><text x="375.44000000000005" y="40" class="tt" text-anchor="middle">IAM role</text><text x="375.44000000000005" y="58" class="ts" text-anchor="middle">my-fn-role</text></g><line x1="435.44000000000005" y1="43" x2="533.5200000000001" y2="43" class="ln" marker-end="url(#ar)"/><text x="485.4800000000001" y="34" class="tl" text-anchor="middle">kiểm policy</text><g class="nd db"><rect x="537.5200000000001" y="10" width="156" height="66" rx="10"/><text x="615.5200000000001" y="40" class="tt" text-anchor="middle">Secrets Manager</text><text x="615.5200000000001" y="58" class="ts" text-anchor="middle">GetSecretValue</text></g></svg><figcaption>Lambda gọi dịch vụ AWS khác bằng quyền của execution role</figcaption></figure>
+
+<h2 id="tai-khoan-thuc-hanh-ca-nhan"><a href="#tai-khoan-thuc-hanh-ca-nhan" class="anchor" aria-hidden="true">#</a>Tài khoản thực hành cá nhân</h2>
+<p>Để thực hành an toàn, tạo một tài khoản AWS riêng (cần thẻ Visa / Mastercard). Ngay sau khi tạo:</p>
+<ol class="steps">
+<li><b>Bật MFA cho root user</b>: Console, góc phải, tên tài khoản, Security credentials, Assign MFA. Root user có toàn quyền, mất là mất hết.</li>
+<li><b>Tạo cảnh báo chi phí</b>: vào Billing and Cost Management, Budgets, Create budget, chọn template "Zero spend budget" hoặc "Monthly cost budget" 5 USD, nhập email. Bạn sẽ được báo ngay khi bắt đầu tốn tiền.</li>
+<li><b>Bật IAM Identity Center</b> và tạo một user cho chính bạn với permission set <code>AdministratorAccess</code>. Từ đây đăng nhập bằng user này thay cho root.</li>
+<li><b>Chọn một region</b> và dùng mãi: bài này dùng <code>ap-southeast-1</code> (Singapore, gần Việt Nam). Nếu dự án công ty dùng region khác, dùng theo công ty.</li>
+</ol>
+<aside class="warn"><p>Thứ dễ làm bạn tốn tiền nhất trong lộ trình này là <b>RDS</b> và <b>NAT Gateway</b> (khoảng 30 đến 45 USD mỗi tháng cho một NAT Gateway nếu để chạy). Làm xong bài thì xoá, hoặc dừng RDS. Bài 9 chỉ cách tránh dùng NAT Gateway.</p></aside>
+
+<h2 id="cai-va-cau-hinh-aws-cli-tren-windows"><a href="#cai-va-cau-hinh-aws-cli-tren-windows" class="anchor" aria-hidden="true">#</a>Cài và cấu hình AWS CLI trên Windows</h2>
+<p>Nếu chưa cài ở bài trước:</p>
+<div class="code"><div class="code-h"><span>PowerShell (Windows)</span><button class="copy" type="button">Sao chép</button></div><pre><code><span class="k">winget</span> install -e --id Amazon.AWSCLI
+<span class="c"># đóng và mở lại PowerShell</span>
+<span class="k">aws</span> --version</code></pre></div>
+<h3>Cách 1 (khuyên dùng): đăng nhập SSO</h3>
+<p>Công ty dùng IAM Identity Center thì bạn sẽ nhận được <b>Start URL</b> (dạng <code>https://d-xxxxxxxxxx.awsapps.com/start</code>) và region của SSO. Cấu hình một lần:</p>
+<div class="code"><div class="code-h"><span>PowerShell (Windows)</span><button class="copy" type="button">Sao chép</button></div><pre><code><span class="k">aws</span> configure sso</code></pre></div>
+<div class="term sim" role="img" aria-label="Terminal — kết quả minh hoạ"><div class="term-h"><i></i><i></i><i></i><span>Terminal — kết quả minh hoạ</span><b class="term-sim">Mô phỏng</b></div><pre><span class="t-ps">PS C:\Users\ban&gt; </span><span class="t-c">aws configure sso</span>
+SSO session name (Recommended): congty
+SSO start URL [None]: https://d-9067xxxxxx.awsapps.com/start
+SSO region [None]: ap-southeast-1
+SSO registration scopes [sso:account:access]:
+Attempting to automatically open the SSO authorization page in your default browser.
+There are 3 AWS accounts available to you.
+&gt; du-an-dev, ban@congty.com (111111111111)
+  du-an-staging, ban@congty.com (222222222222)
+  du-an-prod, ban@congty.com (333333333333)
+Using the account ID 111111111111
+The only role available to you is: DeveloperAccess
+Default client Region [None]: ap-southeast-1
+CLI default output format [None]: json
+CLI profile name [DeveloperAccess-111111111111]: duan-dev</pre></div>
+<p>Lặp lại cho các tài khoản khác (đặt tên profile <code>duan-staging</code>, <code>duan-prod</code>). Mỗi sáng, khi phiên hết hạn:</p>
+<div class="code"><div class="code-h"><span>PowerShell (Windows)</span><button class="copy" type="button">Sao chép</button></div><pre><code><span class="k">aws</span> sso login --sso-session congty</code></pre></div>
+<h3>Cách 2: access key (chỉ cho tài khoản cá nhân)</h3>
+<p>Nếu tài khoản không có SSO, tạo IAM user, tạo access key, rồi:</p>
+<div class="code"><div class="code-h"><span>PowerShell (Windows)</span><button class="copy" type="button">Sao chép</button></div><pre><code><span class="k">aws</span> configure --profile ca-nhan
+<span class="c"># AWS Access Key ID: AKIA...</span>
+<span class="c"># AWS Secret Access Key: ...</span>
+<span class="c"># Default region name: ap-southeast-1</span>
+<span class="c"># Default output format: json</span></code></pre></div>
+<aside class="warn"><p>Access key là mật khẩu vĩnh viễn. Không commit vào Git, không gửi qua chat, không đặt trong code Lambda. Bot quét GitHub tìm key AWS trong vài phút sau khi bạn push và dùng nó để đào tiền ảo bằng tài khoản của bạn.</p></aside>
+
+<h3>File cấu hình nằm ở đâu</h3>
+<p>Trên Windows, cấu hình nằm ở <code>C:\Users\&lt;tên&gt;\.aws\config</code> và <code>credentials</code>. Mở ra xem để hiểu:</p>
+<div class="code"><div class="code-h"><span>C:\Users\ban\.aws\config</span><button class="copy" type="button">Sao chép</button></div><pre><code>[sso-session congty]
+sso_start_url = https://d-9067xxxxxx.awsapps.com/start
+sso_region = ap-southeast-<span class="n">1</span>
+sso_registration_scopes = sso:account:access
+
+[profile duan-dev]
+sso_session = congty
+sso_account_id = <span class="n">111111111111</span>
+sso_role_name = DeveloperAccess
+region = ap-southeast-<span class="n">1</span>
+output = json
+
+[profile duan-prod]
+sso_session = congty
+sso_account_id = <span class="n">333333333333</span>
+sso_role_name = ReadOnlyAccess
+region = ap-southeast-<span class="n">1</span></code></pre></div>
+
+<h3>Chọn profile khi chạy lệnh</h3>
+<div class="code"><div class="code-h"><span>PowerShell (Windows)</span><button class="copy" type="button">Sao chép</button></div><pre><code><span class="c"># Cách 1: thêm --profile vào từng lệnh</span>
+<span class="k">aws</span> lambda list-functions --profile duan-dev
+
+<span class="c"># Cách 2: đặt biến môi trường cho cả phiên PowerShell này</span>
+$env:AWS_PROFILE = <span class="s">&quot;duan-dev&quot;</span>
+<span class="k">aws</span> lambda list-functions
+
+<span class="c"># Bỏ đặt</span>
+Remove-Item Env:AWS_PROFILE</code></pre></div>
+<aside class="tip"><p>Biến <code>$env:AWS_PROFILE</code> cũng được boto3, SAM CLI, Amplify CLI và AWS Toolkit trong VS Code đọc. Đặt một lần ở đầu phiên làm việc là mọi công cụ dùng đúng tài khoản.</p></aside>
+
+<h2 id="kiem-tra-toi-la-ai"><a href="#kiem-tra-toi-la-ai" class="anchor" aria-hidden="true">#</a>Kiểm tra "tôi là ai"</h2>
+<p>Lệnh đầu tiên nên chạy mỗi khi nghi ngờ đang dùng nhầm tài khoản:</p>
+<div class="code"><div class="code-h"><span>PowerShell (Windows)</span><button class="copy" type="button">Sao chép</button></div><pre><code><span class="k">aws</span> sts get-caller-identity --profile duan-dev</code></pre></div>
+<div class="term sim" role="img" aria-label="Terminal — kết quả minh hoạ"><div class="term-h"><i></i><i></i><i></i><span>Terminal — kết quả minh hoạ</span><b class="term-sim">Mô phỏng</b></div><pre>{
+    &quot;UserId&quot;: &quot;AROAXXXXXXXXXXXXXXXXX:ban@congty.com&quot;,
+    &quot;Account&quot;: &quot;111111111111&quot;,
+    &quot;Arn&quot;: &quot;arn:aws:sts::111111111111:assumed-role/AWSReservedSSO_DeveloperAccess_abc123/ban@congty.com&quot;
+}</pre></div>
+<p>Một vài lệnh đọc để làm quen (không thay đổi gì):</p>
+<div class="code"><div class="code-h"><span>PowerShell (Windows)</span><button class="copy" type="button">Sao chép</button></div><pre><code><span class="k">aws</span> lambda list-functions --query <span class="s">&quot;Functions[].FunctionName&quot;</span> --output table
+<span class="k">aws</span> rds describe-db-instances --query <span class="s">&quot;DBInstances[].[DBInstanceIdentifier,Engine,DBInstanceStatus]&quot;</span> --output table
+<span class="k">aws</span> cognito-idp list-user-pools --max-results <span class="n">10</span>
+<span class="k">aws</span> apigateway get-rest-apis --query <span class="s">&quot;items[].[name,id]&quot;</span> --output table</code></pre></div>
+<aside class="tip"><p><code>--query</code> dùng cú pháp JMESPath để lọc JSON, <code>--output table</code> in thành bảng dễ đọc. Trong PowerShell, bọc biểu thức bằng dấu nháy kép như trên để tránh lỗi.</p></aside>
+
+<h2 id="nhung-quyen-can-xin-khi-vao-du-an"><a href="#nhung-quyen-can-xin-khi-vao-du-an" class="anchor" aria-hidden="true">#</a>Những quyền cần xin khi vào dự án</h2>
+<p>Gửi danh sách này cho trưởng nhóm hoặc người quản lý AWS. Nói rõ bạn cần ở môi trường nào (thường chỉ dev là đủ để bắt đầu):</p>
+<table>
+<tr><th>Cần làm</th><th>Quyền / thứ cần có</th></tr>
+<tr><td>Đăng nhập Console và CLI</td><td>Tài khoản IAM Identity Center, Start URL, role developer ở tài khoản dev</td></tr>
+<tr><td>Xem và deploy Lambda</td><td>Quyền Lambda, CloudFormation (vì SAM / Amplify deploy qua CloudFormation), IAM PassRole</td></tr>
+<tr><td>Xem log</td><td>CloudWatch Logs đọc</td></tr>
+<tr><td>Kết nối database dev từ máy</td><td>Quyền SSM Session Manager trên máy bastion, tên secret chứa mật khẩu DB (bài 11)</td></tr>
+<tr><td>Chạy Amplify</td><td>Quyền theo hướng dẫn của Amplify, tên app và môi trường (bài 18)</td></tr>
+<tr><td>Code</td><td>Quyền repo Git, quy trình nhánh và review</td></tr>
+</table>
+
+<div class="quiz"><p class="qq"><b>Câu hỏi nhanh.</b> Lambda báo AccessDeniedException khi gọi secretsmanager:GetSecretValue. Sửa ở đâu?</p><div class="qo"><button type="button" class="opt">Thêm access key vào biến môi trường của Lambda</button><button type="button" class="opt" data-ok>Thêm quyền GetSecretValue trên secret đó vào execution role của Lambda</button><button type="button" class="opt">Đổi region của Lambda</button><button type="button" class="opt">Cài thêm thư viện boto3 mới hơn</button></div><p class="why" hidden>Code Lambda chạy bằng quyền của execution role. Thiếu quyền thì bổ sung policy cho role. Không bao giờ đặt access key vào Lambda.</p></div>
+<div class="quiz"><p class="qq"><b>Câu hỏi nhanh.</b> Bạn chạy aws lambda list-functions nhưng không thấy hàm mà đồng đội nói đã tạo. Nguyên nhân hay gặp nhất?</p><div class="qo"><button type="button" class="opt">AWS CLI bị lỗi</button><button type="button" class="opt" data-ok>Đang dùng nhầm profile (tài khoản) hoặc nhầm region</button><button type="button" class="opt">Hàm Lambda bị ẩn với người mới</button><button type="button" class="opt">Phải dùng Console mới thấy</button></div><p class="why" hidden>Chạy aws sts get-caller-identity để xem tài khoản, và kiểm tra region trong profile hoặc thêm --region.</p></div>
+
+<details class="ex"><summary>Chuẩn bị môi trường làm việc</summary>
+<ol>
+<li>Tạo tài khoản AWS cá nhân, bật MFA cho root, tạo budget 5 USD.</li>
+<li>Cấu hình hai profile: <code>ca-nhan</code> (tài khoản riêng) và <code>duan-dev</code> (tài khoản dev của công ty, nếu đã được cấp).</li>
+<li>Chạy <code>aws sts get-caller-identity</code> với từng profile và ghi lại mã tài khoản.</li>
+<li>Dùng <code>--query</code> liệt kê tên các hàm Lambda ở tài khoản dev của dự án.</li>
+</ol>
+<details class="sol"><summary>Gợi ý</summary>
+<div class="code"><div class="code-h"><span>PowerShell (Windows)</span><button class="copy" type="button">Sao chép</button></div><pre><code><span class="k">aws</span> sts get-caller-identity --profile ca-nhan --query Account --output text
+<span class="k">aws</span> sts get-caller-identity --profile duan-dev --query Account --output text
+<span class="k">aws</span> lambda list-functions --profile duan-dev --query <span class="s">&quot;Functions[].[FunctionName,Runtime,LastModified]&quot;</span> --output table</code></pre></div>
+<p>Nếu lệnh với <code>duan-dev</code> báo "Error loading SSO Token: Token for congty does not exist", chạy <code>aws sso login --sso-session congty</code> rồi thử lại.</p>
+</details>
+</details>
+</div>
+  <div class="done-box"><button class="done-btn" type="button" data-slug="aws-nen-tang">Đánh dấu đã học xong bài này</button></div>
+  <nav class="pn"><a class="prev" href="lo-trinh.html"><small>Bài trước</small>Serverless và kiến trúc dự án của bạn</a><a class="next" href="python-co-ban.html"><small>Bài tiếp theo</small>Python nhanh cho người đã biết TypeScript</a></nav>
+</article></main>
+  <nav class="toc" aria-label="Trong bài này"><div class="toc-h">Trong bài này</div><a href="#region-va-tai-khoan">Region và tài khoản</a><a href="#iam-ai-duoc-lam-gi">IAM: ai được làm gì</a><a href="#tai-khoan-thuc-hanh-ca-nhan">Tài khoản thực hành cá nhân</a><a href="#cai-va-cau-hinh-aws-cli-tren-windows">Cài và cấu hình AWS CLI trên Windows</a><a href="#kiem-tra-toi-la-ai">Kiểm tra &quot;tôi là ai&quot;</a><a href="#nhung-quyen-can-xin-khi-vao-du-an">Những quyền cần xin khi vào dự án</a></nav>
+</div>
+</body>
+</html>
