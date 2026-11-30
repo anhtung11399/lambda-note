@@ -1,0 +1,206 @@
+<h2>Nhiều môi trường</h2>
+<table>
+<tr><th>Môi trường</th><th>Ai dùng</th><th>Deploy khi nào</th></tr>
+<tr><td><b>Sandbox / cá nhân</b></td><td>Từng developer</td><td>Bất cứ lúc nào, từ máy (<code>sam sync</code>, <code>npx ampx sandbox</code>)</td></tr>
+<tr><td><b>dev</b></td><td>Cả đội, tích hợp FE + BE</td><td>Tự động khi merge vào nhánh <code>develop</code> / <code>main</code></td></tr>
+<tr><td><b>staging</b></td><td>QA, khách hàng duyệt</td><td>Tự động hoặc bấm nút, cấu hình giống production</td></tr>
+<tr><td><b>prod</b></td><td>Người dùng thật</td><td>Chỉ qua pipeline, có người duyệt</td></tr>
+</table>
+<p>Cách tách tốt nhất là <b>mỗi môi trường một tài khoản AWS</b> (dev, staging, prod): lỗi quyền hay xoá nhầm ở dev không thể chạm vào prod. Nếu chung tài khoản, phân biệt bằng hậu tố tên (<code>tasks-api-dev</code>, <code>tasks-api-prod</code>) và tham số <code>Stage</code>.</p>
+<h3>Cấu hình theo môi trường</h3>
+<table>
+<tr><th>Loại</th><th>Để ở đâu</th></tr>
+<tr><td>Giá trị không bí mật, khác theo môi trường (host DB, user pool id, mức log)</td><td>Tham số template (<code>samconfig.toml</code>), biến môi trường của hàm</td></tr>
+<tr><td>Bí mật (mật khẩu DB, khoá API bên thứ ba)</td><td>Secrets Manager / SSM Parameter Store SecureString. Hàm chỉ nhận <b>tên / ARN</b> của secret</td></tr>
+<tr><td>Cờ tính năng, giá trị đổi thường xuyên không cần deploy</td><td>SSM Parameter Store, AppConfig. Đọc bằng Powertools Parameters có cache</td></tr>
+</table>
+
+<h2>Deploy từ GitHub Actions không cần access key</h2>
+<p>Cách cũ: tạo IAM user, lưu access key vào GitHub Secrets. Rủi ro: key sống mãi, lộ là mất. Cách đúng: <b>OIDC</b>. GitHub cấp cho mỗi lần chạy workflow một token chứng minh "tôi là repo X, nhánh Y", AWS đổi token đó lấy quyền tạm của một IAM role.</p>
+<fig type="seq" caption="GitHub Actions lấy quyền AWS tạm thời bằng OIDC">
+actors: [ext] GitHub Actions, [ext] AWS STS, [go] CloudFormation
+GitHub Actions -> AWS STS: AssumeRoleWithWebIdentity + token OIDC (repo, nhánh)
+note AWS STS: kiểm trust policy: đúng repo, đúng nhánh?
+AWS STS --> GitHub Actions: credentials tạm (1 giờ)
+GitHub Actions -> CloudFormation: sam deploy
+</fig>
+<h3>Bước 1: tạo OIDC provider và role (một lần, admin làm)</h3>
+<pre lang="ps">
+aws iam create-open-id-connect-provider --url https://token.actions.githubusercontent.com `
+  --client-id-list sts.amazonaws.com
+</pre>
+<pre lang="json" file="github-trust.json">
+{
+  "Version": "2012-10-17",
+  "Statement": [{
+    "Effect": "Allow",
+    "Principal": { "Federated": "arn:aws:iam::111111111111:oidc-provider/token.actions.githubusercontent.com" },
+    "Action": "sts:AssumeRoleWithWebIdentity",
+    "Condition": {
+      "StringEquals": { "token.actions.githubusercontent.com:aud": "sts.amazonaws.com" },
+      "StringLike": { "token.actions.githubusercontent.com:sub": "repo:congty/tasks-api:environment:dev" }
+    }
+  }]
+}
+</pre>
+<pre lang="ps">
+aws iam create-role --role-name gha-deploy-dev --assume-role-policy-document file://github-trust.json
+# Gắn quyền đủ để deploy stack SAM: CloudFormation, Lambda, API Gateway, IAM (PassRole/CreateRole cho role của hàm), S3 bucket của SAM, Logs
+</pre>
+<aside class="warn"><p>Điều kiện <code>sub</code> là thứ bảo vệ bạn: chỉ repo <code>congty/tasks-api</code> chạy với GitHub environment <code>dev</code> mới lấy được role này. Đừng bao giờ để <code>repo:*</code> hay <code>repo:congty/*</code>: bất kỳ repo nào (kể cả repo fork trong tổ chức) cũng deploy được vào tài khoản của bạn.</p></aside>
+
+<h3>Bước 2: workflow</h3>
+<pre lang="yaml" file=".github/workflows/backend.yml">
+name: backend
+on:
+  pull_request:
+    paths: ["src/**", "tests/**", "migrations/**", "template.yaml", ".github/workflows/backend.yml"]
+  push:
+    branches: [main]
+
+permissions:
+  id-token: write      # bắt buộc cho OIDC
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env: { POSTGRES_PASSWORD: test, POSTGRES_DB: test }
+        ports: ["5433:5432"]
+        options: --health-cmd "pg_isready -U postgres" --health-interval 2s --health-retries 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.13", cache: pip }
+      - run: pip install -r requirements-dev.txt
+      - run: pytest --cov=src --cov-report=term-missing
+      - run: sam validate --lint
+        continue-on-error: false
+
+  deploy-dev:
+    if: github.ref == 'refs/heads/main'
+    needs: test
+    runs-on: ubuntu-latest
+    environment: dev
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.13" }
+      - uses: aws-actions/setup-sam@v2
+        with: { use-installer: true }
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: arn:aws:iam::111111111111:role/gha-deploy-dev
+          aws-region: ap-southeast-1
+      - run: sam build
+      - run: sam deploy --config-env dev --no-confirm-changeset --no-fail-on-empty-changeset
+      - name: Chạy migration
+        run: |
+          aws lambda invoke --function-name tasks-migrate-dev --cli-read-timeout 900 out.json
+          cat out.json
+          grep -q '"ok": true' out.json
+      - name: Smoke test
+        run: |
+          URL=$(aws cloudformation describe-stacks --stack-name tasks-api-dev --query "Stacks[0].Outputs[?OutputKey=='ApiUrl'].OutputValue" --output text)
+          code=$(curl -s -o /dev/null -w "%{http_code}" "$URL/tasks")
+          test "$code" = "401"     # API sống và authorizer đang chặn request không có token
+
+  deploy-prod:
+    needs: deploy-dev
+    runs-on: ubuntu-latest
+    environment: prod          # cấu hình "Required reviewers" cho environment này trên GitHub
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.13" }
+      - uses: aws-actions/setup-sam@v2
+        with: { use-installer: true }
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: arn:aws:iam::333333333333:role/gha-deploy-prod
+          aws-region: ap-southeast-1
+      - run: sam build
+      - run: sam deploy --config-env prod --no-confirm-changeset --no-fail-on-empty-changeset
+      - run: aws lambda invoke --function-name tasks-migrate-prod --cli-read-timeout 900 out.json && cat out.json
+</pre>
+<ul>
+<li>Runner <code>ubuntu-latest</code> là Linux, nên <code>sam build</code> không cần container vẫn có đúng thư viện Linux.</li>
+<li>GitHub <b>Environments</b> (Settings, Environments): đặt <b>Required reviewers</b> cho <code>prod</code>. Job dừng chờ người duyệt bấm Approve.</li>
+<li>Migration chạy <b>sau</b> deploy code là an toàn khi migration theo nguyên tắc "mở rộng trước" (bài {{n:migration-du-lieu}}). Nếu code mới cần cột mới ngay lập tức, chạy migration trước bước deploy.</li>
+</ul>
+
+<h2>Version, alias và triển khai dần</h2>
+<p>Mỗi lần publish, Lambda tạo một <b>version</b> bất biến (1, 2, 3...). <b>Alias</b> (ví dụ <code>live</code>) là con trỏ tới một version. API Gateway gọi alias, nên rollback chỉ là trỏ alias về version cũ, mất vài giây.</p>
+<pre lang="yaml" file="template.yaml (thêm vào TasksFunction)">
+      AutoPublishAlias: live
+      DeploymentPreference:
+        Type: !If [IsProd, Canary10Percent5Minutes, AllAtOnce]
+        Alarms:
+          - !Ref TasksErrorsAlarm
+</pre>
+<p>Với <code>Canary10Percent5Minutes</code>, CodeDeploy chuyển 10% request sang version mới trong 5 phút. Nếu alarm lỗi kêu trong thời gian đó, tự động chuyển 100% về version cũ. Không kêu thì chuyển nốt 90%.</p>
+<fig type="flow" caption="Canary: một phần nhỏ người dùng thử version mới trước">
+[go] alias live
+-> 90%
+[ok] version 41 (cũ)
+</fig>
+<fig type="flow">
+[go] alias live
+-> 10% trong 5 phút
+[warn] version 42 (mới) / alarm lỗi kêu thì rollback
+</fig>
+
+<h3>Rollback bằng tay</h3>
+<pre lang="ps">
+aws lambda list-versions-by-function --function-name tasks-api-prod --query "Versions[-5:].[Version,LastModified,Description]" --output table
+aws lambda update-alias --function-name tasks-api-prod --name live --function-version 41
+</pre>
+<p>Chỉ dùng để chữa cháy. Sau đó revert commit trên Git và deploy lại, để template và thực tế khớp nhau. Lưu ý: rollback code không rollback database, đó là thêm một lý do để migration luôn tương thích ngược.</p>
+
+<h2>Frontend: Amplify Hosting tự lo</h2>
+<p>Angular trên Amplify Hosting đã có CI/CD sẵn: nối nhánh <code>main</code> với môi trường prod, nhánh <code>develop</code> với dev. Push là build và deploy. Bật <b>Pull request previews</b> để mỗi PR có một URL xem thử.</p>
+<aside class="real"><p>Thứ tự deploy khi một tính năng đụng cả FE và BE: <b>backend trước</b> (API mới tương thích ngược với FE cũ), rồi mới frontend dùng API mới. Không bao giờ để FE gọi một API chưa tồn tại trên môi trường đó.</p></aside>
+
+<h2>Checklist pipeline tốt</h2>
+<ul>
+<li>PR nào cũng chạy test, lint, <code>sam validate</code>. Nhánh chính được bảo vệ: phải xanh và có review.</li>
+<li>Không có access key lâu dài trong CI. Mỗi môi trường một role riêng, quyền hẹp.</li>
+<li>Prod có người duyệt, có canary + alarm, có cách rollback trong một lệnh.</li>
+<li>Migration chạy tự động, có khoá chống chạy đồng thời.</li>
+<li>Smoke test sau deploy: gọi thử vài API chính.</li>
+<li>Thông báo kết quả deploy vào kênh chat của đội.</li>
+</ul>
+
+<quiz q="Vì sao trust policy của role deploy phải giới hạn token.actions.githubusercontent.com:sub?">
+- Để deploy nhanh hơn
++ Để chỉ đúng repo (và nhánh / environment) được lấy quyền, không phải bất kỳ repo GitHub nào
+- Vì GitHub yêu cầu
+- Để không phải tạo OIDC provider
+? Thiếu điều kiện sub, mọi workflow trên GitHub dùng cùng audience đều có thể assume role của bạn.
+</quiz>
+<quiz q="Version 42 lỗi trên production. Cách nhanh nhất để khôi phục khi hàm dùng alias live?">
++ aws lambda update-alias trỏ live về version 41
+- Xoá hàm và tạo lại
+- Sửa code trên Console
+- Chờ pipeline chạy lại từ đầu
+? Alias chỉ là con trỏ, đổi trong vài giây. Sau đó sửa đúng quy trình qua Git.
+</quiz>
+
+<details class="ex"><summary>Dựng pipeline cho dự án học</summary>
+<ol>
+<li>Tạo repo GitHub cho API công việc, thêm workflow như trên (chỉ job test và deploy-dev).</li>
+<li>Tạo OIDC provider và role <code>gha-deploy-dev</code> trên tài khoản cá nhân, điều kiện <code>sub</code> đúng repo của bạn và environment <code>dev</code>.</li>
+<li>Tạo PR làm hỏng một test, xem PR bị chặn. Sửa, merge, xem tự deploy.</li>
+<li>Thêm <code>AutoPublishAlias</code>, deploy hai lần, thử rollback alias bằng CLI.</li>
+</ol>
+<details class="sol"><summary>Lỗi hay gặp</summary>
+<ul>
+<li><code>Not authorized to perform sts:AssumeRoleWithWebIdentity</code>: sai điều kiện <code>sub</code> (gõ sai tên repo, quên <code>environment:dev</code>), hoặc workflow thiếu <code>permissions: id-token: write</code>.</li>
+<li>Deploy báo thiếu quyền <code>iam:CreateRole</code> / <code>iam:PassRole</code>: role deploy cần quyền tạo và gắn role cho hàm. Giới hạn bằng điều kiện tên role có tiền tố <code>tasks-api-</code>.</li>
+<li>Muốn xem token OIDC chứa gì: thêm bước in <code>sub</code> bằng action <code>github/actions-oidc-debugger</code> (chỉ trên repo thử nghiệm).</li>
+</ul>
+</details>
+</details>

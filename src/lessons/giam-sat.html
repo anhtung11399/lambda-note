@@ -1,0 +1,210 @@
+<h2>Ba nguồn thông tin</h2>
+<table>
+<tr><th>Nguồn</th><th>Trả lời câu hỏi</th><th>Ở đâu</th></tr>
+<tr><td><b>Log</b></td><td>Chuyện gì đã xảy ra với request cụ thể này?</td><td>CloudWatch Logs, log group <code>/aws/lambda/tên-hàm</code></td></tr>
+<tr><td><b>Metrics</b></td><td>Hệ thống có khoẻ không? Lỗi tăng từ lúc nào?</td><td>CloudWatch Metrics: <code>AWS/Lambda</code>, <code>AWS/ApiGateway</code>, <code>AWS/RDS</code></td></tr>
+<tr><td><b>Trace</b></td><td>Request này chậm ở bước nào?</td><td>X-Ray (CloudWatch, Traces)</td></tr>
+</table>
+
+<h2>CloudWatch Logs Insights: tìm lỗi trong vài giây</h2>
+<p>Console, <b>CloudWatch</b>, <b>Logs Insights</b>, chọn log group của hàm, chọn khoảng thời gian, gõ truy vấn. Với log JSON của Powertools, mọi trường đều lọc được.</p>
+<h3>Lỗi gần nhất</h3>
+<pre lang="sql" file="Logs Insights">
+fields @timestamp, level, message, exception_name, function_request_id, user_id
+| filter level = "ERROR" or @message like /Task timed out|Runtime\./
+| sort @timestamp desc
+| limit 50
+</pre>
+<h3>Tìm theo requestId người dùng báo</h3>
+<pre lang="sql" file="Logs Insights">
+fields @timestamp, level, message, @message
+| filter correlation_id = "c6af9ac6-7b61-11e6-9a41-93e8deadbeef" or @requestId = "c6af9ac6-7b61-11e6-9a41-93e8deadbeef"
+| sort @timestamp asc
+</pre>
+<h3>Thời gian chạy, cold start, bộ nhớ</h3>
+<pre lang="sql" file="Logs Insights">
+filter @type = "REPORT"
+| stats count(*) as invocations,
+        sum(strcontains(@message, "Init Duration")) as cold_starts,
+        avg(@duration) as avg_ms, pct(@duration, 95) as p95_ms, pct(@duration, 99) as p99_ms,
+        max(@maxMemoryUsed / 1000 / 1000) as max_mem_mb
+  by bin(1h)
+</pre>
+<pre lang="out" sim="1">
+bin(1h)               invocations  cold_starts  avg_ms   p95_ms   p99_ms   max_mem_mb
+2025-03-01 09:00:00   18 204       41           38.2     112.5    640.1    142
+2025-03-01 08:00:00   15 877       37           36.9     104.0    611.8    140
+2025-03-01 07:00:00    6 120       52           41.5     130.2    702.3    139
+</pre>
+<h3>API chậm nhất theo route</h3>
+<pre lang="sql" file="Logs Insights (hàm có log mỗi request kèm route và duration_ms)">
+filter message = "request done"
+| stats count(*) as n, avg(duration_ms) as avg, pct(duration_ms, 95) as p95 by route
+| sort p95 desc
+| limit 20
+</pre>
+<aside class="tip"><p>Lưu các truy vấn hay dùng bằng nút <b>Save</b>. Chạy truy vấn trên nhiều log group cùng lúc (mọi hàm của một API) bằng cách chọn nhiều log group. Logs Insights tính tiền theo dung lượng quét: chọn khoảng thời gian hẹp.</p></aside>
+<pre lang="ps">
+# Từ terminal, không cần mở Console
+aws logs tail /aws/lambda/tasks-api-dev --since 15m --filter-pattern '{ $.level = "ERROR" }' --format short
+</pre>
+
+<h2>Metrics cần theo dõi</h2>
+<table>
+<tr><th>Metric</th><th>Namespace</th><th>Ý nghĩa, ngưỡng gợi ý</th></tr>
+<tr><td><code>Errors</code></td><td>AWS/Lambda</td><td>Số lần hàm ném exception / timeout. Lưu ý: hàm bắt lỗi rồi trả 500 thì <b>không</b> tính là Errors</td></tr>
+<tr><td><code>Throttles</code></td><td>AWS/Lambda</td><td>Bị từ chối do vượt concurrency. Lớn hơn 0 là cần xem ngay</td></tr>
+<tr><td><code>Duration</code> (p99)</td><td>AWS/Lambda</td><td>Gần sát timeout là nguy hiểm</td></tr>
+<tr><td><code>ConcurrentExecutions</code></td><td>AWS/Lambda</td><td>So với giới hạn tài khoản và reserved concurrency</td></tr>
+<tr><td><code>5XXError</code>, <code>4XXError</code></td><td>AWS/ApiGateway</td><td>Lỗi người dùng thật sự nhìn thấy. 4XX tăng đột biến có thể do FE lỗi hoặc bị dò quét</td></tr>
+<tr><td><code>Latency</code>, <code>IntegrationLatency</code></td><td>AWS/ApiGateway</td><td>Tổng thời gian và phần thời gian của Lambda</td></tr>
+<tr><td><code>CPUUtilization</code>, <code>DatabaseConnections</code>, <code>FreeableMemory</code>, <code>FreeStorageSpace</code></td><td>AWS/RDS</td><td>Database có quá tải, sắp hết kết nối, sắp đầy đĩa không</td></tr>
+<tr><td><code>ApproximateAgeOfOldestMessage</code></td><td>AWS/SQS</td><td>Hàng đợi bị ứ (bài {{n:bat-dong-bo}})</td></tr>
+</table>
+
+<h2>Alarm: được báo trước khi người dùng phàn nàn</h2>
+<pre lang="yaml" file="template.yaml (thêm)">
+  AlertTopic:
+    Type: AWS::SNS::Topic
+    Properties:
+      Subscription:
+        - Protocol: email
+          Endpoint: backend-alerts@congty.vn
+
+  TasksErrorsAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub tasks-api-${Stage}-lambda-errors
+      Namespace: AWS/Lambda
+      MetricName: Errors
+      Dimensions: [{ Name: FunctionName, Value: !Ref TasksFunction }]
+      Statistic: Sum
+      Period: 60
+      EvaluationPeriods: 5
+      DatapointsToAlarm: 2            # 2 trong 5 phút có lỗi thì kêu, tránh kêu vì một lỗi lẻ
+      Threshold: 3
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref AlertTopic]
+
+  Api5xxAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub tasks-api-${Stage}-5xx
+      Namespace: AWS/ApiGateway
+      MetricName: 5XXError
+      Dimensions:
+        - { Name: ApiName, Value: !Sub tasks-api-${Stage} }
+        - { Name: Stage, Value: !Ref Stage }
+      Statistic: Sum
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: 10
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref AlertTopic]
+
+  ThrottleAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      Namespace: AWS/Lambda
+      MetricName: Throttles
+      Dimensions: [{ Name: FunctionName, Value: !Ref TasksFunction }]
+      Statistic: Sum
+      Period: 60
+      EvaluationPeriods: 1
+      Threshold: 1
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref AlertTopic]
+</pre>
+<p>Ngoài ra nên có: Duration p99 vượt 80% timeout, RDS CPU trên 80% trong 15 phút, RDS FreeStorageSpace dưới 10%, DatabaseConnections trên 80% giới hạn. Gửi về Slack / Teams bằng <b>AWS Chatbot</b> (Amazon Q Developer in chat applications) nối với SNS topic.</p>
+<aside class="warn"><p>Alarm kêu quá nhiều thì mọi người tắt thông báo, và alarm thật bị bỏ lỡ. Mỗi alarm phải trả lời được: "nhận được thì làm gì?". Không trả lời được thì đó là dashboard, không phải alarm.</p></aside>
+
+<h2>X-Ray: xem request chậm ở đâu</h2>
+<p>Bật <code>Tracing: Active</code> cho hàm và <code>TracingEnabled: true</code> cho API (bài {{n:sam}}), dùng Tracer của Powertools. Mở CloudWatch, <b>Traces</b>, lọc theo thời gian phản hồi lớn hơn 1 giây:</p>
+<pre lang="text" file="Một trace (minh hoạ)">
+API Gateway  tasks-api-prod/prod  GET /tasks ............................ 1 240 ms
+└─ Lambda tasks-api-prod ................................................ 1 225 ms
+   ├─ Initialization (cold start) ......................................   610 ms
+   └─ Invocation ........................................................   605 ms
+      ├─ ## handler
+      │  ├─ SecretsManager GetSecretValue ...............................    42 ms
+      │  ├─ ## list_tasks
+      │  │  └─ db query (annotation route=/tasks) ......................   540 ms   ← chậm ở đây
+      │  └─ ...
+</pre>
+<p>Trace trên cho thấy hai vấn đề: cold start 610 ms và một truy vấn 540 ms. Hướng xử lý ở bài {{n:hieu-nang-chi-phi}} và phần index ở bài {{n:migration-du-lieu}}.</p>
+
+<h2>Xử lý một sự cố từ đầu đến cuối</h2>
+<p>Tình huống: 14:05, đội FE báo "bấm Lưu công việc thì báo lỗi, không phải lúc nào cũng bị".</p>
+<ol class="steps">
+<li><b>Xác định phạm vi</b>: CloudWatch, metric <code>5XXError</code> của API: tăng từ 13:50. Metric <code>Errors</code> của Lambda: tăng cùng lúc. Vậy là lỗi ở Lambda, không phải authorizer hay CORS.</li>
+<li><b>Có gì thay đổi lúc 13:50?</b> Lịch sử deploy trên GitHub Actions: 13:48 deploy version 57.</li>
+<li><b>Logs Insights</b> lọc ERROR từ 13:45:</li>
+</ol>
+<pre lang="out" sim="1">
+@timestamp               level  message                       exception_name   location
+2025-03-01 14:03:11.204  ERROR  Lỗi không mong đợi khi xử lý  UndefinedColumn  app.py:58
+2025-03-01 14:02:57.871  ERROR  Lỗi không mong đợi khi xử lý  UndefinedColumn  app.py:58
+...
+exception: psycopg.errors.UndefinedColumn: column "priority" of relation "tasks" does not exist
+</pre>
+<ol class="steps" start="4">
+<li><b>Nguyên nhân</b>: code version 57 ghi cột <code>priority</code>, nhưng migration thêm cột chưa chạy trên prod (bước migration trong pipeline bị bỏ qua). "Không phải lúc nào cũng bị" vì chỉ form có chọn mức ưu tiên mới gửi trường đó.</li>
+<li><b>Chữa cháy</b>: rollback alias về version 56 (bài {{n:ci-cd}}), lỗi dừng trong một phút.</li>
+<li><b>Sửa gốc</b>: chạy migration, deploy lại version mới, sửa pipeline để bước migration không bị bỏ qua.</li>
+<li><b>Viết lại</b> ngắn gọn: chuyện gì xảy ra, ảnh hưởng ai bao lâu, sửa thế nào, làm gì để không lặp lại. Không đổ lỗi cá nhân.</li>
+</ol>
+
+<h2>Lỗi Lambda hay gặp và cách đọc</h2>
+<table>
+<tr><th>Trong log</th><th>Nghĩa là</th><th>Hướng xử lý</th></tr>
+<tr><td><code>Task timed out after 20.02 seconds</code></td><td>Hàm chạy quá timeout</td><td>Thường là treo mạng (VPC, security group, thiếu NAT / endpoint), hoặc truy vấn chậm. Thêm log trước / sau mỗi bước gọi ra ngoài, đặt timeout cho driver</td></tr>
+<tr><td><code>Runtime.ImportModuleError: Unable to import module 'app'</code></td><td>Không import được code hoặc thư viện</td><td>Sai cấu trúc zip, thiếu thư viện, thư viện bản Windows (bài {{n:dong-goi}})</td></tr>
+<tr><td><code>Runtime.HandlerNotFound</code></td><td>Sai tên handler</td><td>Kiểm tra <code>Handler: app.handler</code> khớp file và tên hàm</td></tr>
+<tr><td><code>Runtime.OutOfMemory</code> / <code>Max Memory Used</code> bằng <code>Memory Size</code></td><td>Hết bộ nhớ</td><td>Tăng memory, xử lý dữ liệu theo từng phần thay vì đọc hết vào RAM</td></tr>
+<tr><td><code>Runtime.ExitError</code></td><td>Tiến trình Python thoát bất thường</td><td>Thường do hết bộ nhớ hoặc thư viện C bị lỗi</td></tr>
+<tr><td><code>AccessDeniedException ... is not authorized to perform</code></td><td>Execution role thiếu quyền</td><td>Thêm đúng action trên đúng resource vào policy</td></tr>
+<tr><td><code>Malformed Lambda proxy response</code> (log API Gateway)</td><td>Response sai định dạng</td><td><code>body</code> phải là chuỗi, có <code>statusCode</code></td></tr>
+<tr><td><code>OperationalError: connection timeout expired</code></td><td>Không tới được database</td><td>Checklist mạng ở bài {{n:vpc-rds}}</td></tr>
+<tr><td><code>FATAL: remaining connection slots are reserved</code></td><td>Database hết kết nối</td><td>RDS Proxy, reserved concurrency, kiểm tra code có mở kết nối trong handler không</td></tr>
+</table>
+<p>Bảng đầy đủ hơn ở trang <a href="loi-thuong-gap.html">Lỗi thường gặp</a>.</p>
+
+<h2>Log bao nhiêu là đủ</h2>
+<ul>
+<li>Mỗi request: một dòng INFO lúc kết thúc gồm route, status, thời gian, user id (không có email, token).</li>
+<li>Mọi lỗi 5xx: một dòng ERROR có stack trace.</li>
+<li>Lỗi 4xx do người dùng: INFO hoặc WARNING, không phải ERROR (để alarm lỗi không bị nhiễu).</li>
+<li>Không log body request đầy đủ, token, mật khẩu, số điện thoại, dữ liệu cá nhân.</li>
+<li>Đặt <b>retention</b> cho log group (14 ngày dev, 30 đến 90 ngày prod). Mặc định là giữ vĩnh viễn và tính tiền mãi mãi.</li>
+<li>Dùng <code>POWERTOOLS_LOG_LEVEL=DEBUG</code> tạm thời khi cần soi, nhớ tắt.</li>
+</ul>
+
+<quiz q="Hàm bắt mọi exception và trả về statusCode 500. Metric Errors của Lambda sẽ thế nào khi code bị lỗi?">
+- Tăng bình thường
++ Không tăng, vì với Lambda lần chạy đó vẫn thành công. Cần theo dõi 5XXError của API Gateway hoặc metric tự định nghĩa
+- Tăng gấp đôi
+- Lambda tự chuyển thành Throttles
+? Errors chỉ đếm khi hàm ném exception ra ngoài hoặc timeout. Đó là lý do cần alarm trên 5XXError của API Gateway.
+</quiz>
+<quiz q="Người dùng gửi ảnh chụp màn hình lỗi có 'Mã tra cứu: 5b1f...'. Bạn làm gì?">
++ Dùng Logs Insights lọc theo correlation_id / requestId đó để xem toàn bộ log của request
+- Hỏi người dùng thử lại
+- Xem metric Duration
+- Deploy lại hàm
+? Đó chính là lý do API trả requestId trong lỗi 5xx: tìm ra stack trace chính xác trong vài giây.
+</quiz>
+
+<details class="ex"><summary>Dashboard và alarm cho môi trường dev</summary>
+<ol>
+<li>Thêm ba alarm ở trên vào template, nhận email xác nhận đăng ký SNS và bấm Confirm.</li>
+<li>Cố tình gây lỗi: deploy code ném exception ở route <code>/tasks</code>, gọi 10 lần, xem alarm chuyển sang <b>In alarm</b> và email tới.</li>
+<li>Tạo CloudWatch Dashboard gồm: Invocations, Errors, Duration p95 / p99 của hàm, 4XX / 5XX của API, CPU và DatabaseConnections của RDS.</li>
+<li>Lưu ba truy vấn Logs Insights: lỗi gần nhất, tìm theo request id, thống kê REPORT theo giờ.</li>
+</ol>
+<details class="sol"><summary>Gợi ý</summary>
+<p>Dashboard tạo trên Console rồi bấm <b>Actions</b>, <b>View/edit source</b> để lấy JSON, đưa vào template bằng <code>AWS::CloudWatch::Dashboard</code> với <code>DashboardBody: !Sub |</code> để mọi môi trường đều có dashboard giống nhau.</p>
+</details>
+</details>

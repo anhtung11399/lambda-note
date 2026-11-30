@@ -35,11 +35,179 @@
     <p class="lead">dev / staging / prod, cấu hình theo môi trường, GitHub Actions với OIDC (không lưu access key), version và alias, triển khai dần, rollback.</p>
     <div class="goals"><b>Học xong bài này bạn sẽ:</b><ul><li>Dựng pipeline test và deploy tự động</li><li>Deploy không cần access key lưu trong CI</li><li>Rollback nhanh khi có sự cố</li></ul></div>
   </header>
-  <div class="prose"><p>Bài này đang được viết.</p></div>
+  <div class="prose"><h2 id="nhieu-moi-truong"><a href="#nhieu-moi-truong" class="anchor" aria-hidden="true">#</a>Nhiều môi trường</h2>
+<table>
+<tr><th>Môi trường</th><th>Ai dùng</th><th>Deploy khi nào</th></tr>
+<tr><td><b>Sandbox / cá nhân</b></td><td>Từng developer</td><td>Bất cứ lúc nào, từ máy (<code>sam sync</code>, <code>npx ampx sandbox</code>)</td></tr>
+<tr><td><b>dev</b></td><td>Cả đội, tích hợp FE + BE</td><td>Tự động khi merge vào nhánh <code>develop</code> / <code>main</code></td></tr>
+<tr><td><b>staging</b></td><td>QA, khách hàng duyệt</td><td>Tự động hoặc bấm nút, cấu hình giống production</td></tr>
+<tr><td><b>prod</b></td><td>Người dùng thật</td><td>Chỉ qua pipeline, có người duyệt</td></tr>
+</table>
+<p>Cách tách tốt nhất là <b>mỗi môi trường một tài khoản AWS</b> (dev, staging, prod): lỗi quyền hay xoá nhầm ở dev không thể chạm vào prod. Nếu chung tài khoản, phân biệt bằng hậu tố tên (<code>tasks-api-dev</code>, <code>tasks-api-prod</code>) và tham số <code>Stage</code>.</p>
+<h3>Cấu hình theo môi trường</h3>
+<table>
+<tr><th>Loại</th><th>Để ở đâu</th></tr>
+<tr><td>Giá trị không bí mật, khác theo môi trường (host DB, user pool id, mức log)</td><td>Tham số template (<code>samconfig.toml</code>), biến môi trường của hàm</td></tr>
+<tr><td>Bí mật (mật khẩu DB, khoá API bên thứ ba)</td><td>Secrets Manager / SSM Parameter Store SecureString. Hàm chỉ nhận <b>tên / ARN</b> của secret</td></tr>
+<tr><td>Cờ tính năng, giá trị đổi thường xuyên không cần deploy</td><td>SSM Parameter Store, AppConfig. Đọc bằng Powertools Parameters có cache</td></tr>
+</table>
+
+<h2 id="deploy-tu-github-actions-khong-can-access-key"><a href="#deploy-tu-github-actions-khong-can-access-key" class="anchor" aria-hidden="true">#</a>Deploy từ GitHub Actions không cần access key</h2>
+<p>Cách cũ: tạo IAM user, lưu access key vào GitHub Secrets. Rủi ro: key sống mãi, lộ là mất. Cách đúng: <b>OIDC</b>. GitHub cấp cho mỗi lần chạy workflow một token chứng minh "tôi là repo X, nhánh Y", AWS đổi token đó lấy quyền tạm của một IAM role.</p>
+<figure class="dg"><svg viewBox="0 0 527.6 300" style="min-width:527.6px;max-width:527.6px" role="img" aria-label="GitHub Actions lấy quyền AWS tạm thời bằng OIDC"><line x1="93.80000000000001" y1="66" x2="93.80000000000001" y2="290" class="lf"/><g class="nd ext"><rect x="20" y="10" width="147.60000000000002" height="54" rx="10"/><text x="93.80000000000001" y="42" class="tt" text-anchor="middle">GitHub Actions</text></g><line x1="263.8" y1="66" x2="263.8" y2="290" class="lf"/><g class="nd ext"><rect x="190" y="10" width="147.60000000000002" height="54" rx="10"/><text x="263.8" y="42" class="tt" text-anchor="middle">AWS STS</text></g><line x1="433.8" y1="66" x2="433.8" y2="290" class="lf"/><g class="nd go"><rect x="360" y="10" width="147.60000000000002" height="54" rx="10"/><text x="433.8" y="42" class="tt" text-anchor="middle">CloudFormation</text></g><line x1="93.80000000000001" y1="106" x2="259.8" y2="106" class="ln" marker-end="url(#ar)"/><text x="178.8" y="67" class="tl" text-anchor="middle">AssumeRoleWithWebIdentity</text><text x="178.8" y="83" class="tl" text-anchor="middle">+ token OIDC (repo,</text><text x="178.8" y="99" class="tl" text-anchor="middle">nhánh)</text><rect x="102.56" y="136" width="322.48" height="28" rx="6" class="nt"/><text x="263.8" y="154" class="tn" text-anchor="middle">kiểm trust policy: đúng repo, đúng nhánh?</text><line x1="263.8" y1="206" x2="97.80000000000001" y2="206" class="ln ds" marker-end="url(#ar)"/><text x="178.8" y="183" class="tl" text-anchor="middle">credentials tạm (1</text><text x="178.8" y="199" class="tl" text-anchor="middle">giờ)</text><line x1="93.80000000000001" y1="248" x2="429.8" y2="248" class="ln" marker-end="url(#ar)"/><text x="263.8" y="241" class="tl" text-anchor="middle">sam deploy</text></svg><figcaption>GitHub Actions lấy quyền AWS tạm thời bằng OIDC</figcaption></figure>
+<h3>Bước 1: tạo OIDC provider và role (một lần, admin làm)</h3>
+<div class="code"><div class="code-h"><span>PowerShell (Windows)</span><button class="copy" type="button">Sao chép</button></div><pre><code><span class="k">aws</span> iam create-open-id-connect-provider --url https://token.actions.githubusercontent.com `
+  --client-id-list sts.amazonaws.com</code></pre></div>
+<div class="code"><div class="code-h"><span>github-trust.json</span><button class="copy" type="button">Sao chép</button></div><pre><code>{
+  <span class="s">&quot;Version&quot;</span>: <span class="s">&quot;2012-10-17&quot;</span>,
+  <span class="s">&quot;Statement&quot;</span>: [{
+    <span class="s">&quot;Effect&quot;</span>: <span class="s">&quot;Allow&quot;</span>,
+    <span class="s">&quot;Principal&quot;</span>: { <span class="s">&quot;Federated&quot;</span>: <span class="s">&quot;arn:aws:iam::111111111111:oidc-provider/token.actions.githubusercontent.com&quot;</span> },
+    <span class="s">&quot;Action&quot;</span>: <span class="s">&quot;sts:AssumeRoleWithWebIdentity&quot;</span>,
+    <span class="s">&quot;Condition&quot;</span>: {
+      <span class="s">&quot;StringEquals&quot;</span>: { <span class="s">&quot;token.actions.githubusercontent.com:aud&quot;</span>: <span class="s">&quot;sts.amazonaws.com&quot;</span> },
+      <span class="s">&quot;StringLike&quot;</span>: { <span class="s">&quot;token.actions.githubusercontent.com:sub&quot;</span>: <span class="s">&quot;repo:congty/tasks-api:environment:dev&quot;</span> }
+    }
+  }]
+}</code></pre></div>
+<div class="code"><div class="code-h"><span>PowerShell (Windows)</span><button class="copy" type="button">Sao chép</button></div><pre><code><span class="k">aws</span> iam create-role --role-name gha-deploy-dev --assume-role-policy-document file://github-trust.json
+<span class="c"># Gắn quyền đủ để deploy stack SAM: CloudFormation, Lambda, API Gateway, IAM (PassRole/CreateRole cho role của hàm), S3 bucket của SAM, Logs</span></code></pre></div>
+<aside class="warn"><p>Điều kiện <code>sub</code> là thứ bảo vệ bạn: chỉ repo <code>congty/tasks-api</code> chạy với GitHub environment <code>dev</code> mới lấy được role này. Đừng bao giờ để <code>repo:*</code> hay <code>repo:congty/*</code>: bất kỳ repo nào (kể cả repo fork trong tổ chức) cũng deploy được vào tài khoản của bạn.</p></aside>
+
+<h3>Bước 2: workflow</h3>
+<div class="code"><div class="code-h"><span>.github/workflows/backend.yml</span><button class="copy" type="button">Sao chép</button></div><pre><code>name: backend
+on:
+  pull_request:
+    paths: [<span class="s">&quot;src/**&quot;</span>, <span class="s">&quot;tests/**&quot;</span>, <span class="s">&quot;migrations/**&quot;</span>, <span class="s">&quot;template.yaml&quot;</span>, <span class="s">&quot;.github/workflows/backend.yml&quot;</span>]
+  push:
+    branches: [main]
+
+permissions:
+  id-token: write      <span class="c"># bắt buộc cho OIDC</span>
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:<span class="n">17</span>
+        env: { POSTGRES_PASSWORD: test, POSTGRES_DB: test }
+        ports: [<span class="s">&quot;5433:5432&quot;</span>]
+        options: --health-cmd <span class="s">&quot;pg_isready -U postgres&quot;</span> --health-interval <span class="n">2s</span> --health-retries <span class="n">20</span>
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: <span class="s">&quot;3.13&quot;</span>, cache: pip }
+      - run: pip install -r requirements-dev.txt
+      - run: pytest --cov=src --cov-report=term-missing
+      - run: sam validate --lint
+        continue-on-error: <span class="b">false</span>
+
+  deploy-dev:
+    if: github.ref == <span class="s">'refs/heads/main'</span>
+    needs: test
+    runs-on: ubuntu-latest
+    environment: dev
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: <span class="s">&quot;3.13&quot;</span> }
+      - uses: aws-actions/setup-sam@v2
+        with: { use-installer: <span class="b">true</span> }
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: arn:aws:iam::<span class="n">111111111111</span>:role/gha-deploy-dev
+          aws-region: ap-southeast-<span class="n">1</span>
+      - run: sam build
+      - run: sam deploy --config-env dev --no-confirm-changeset --no-fail-on-empty-changeset
+      - name: Chạy migration
+        run: |
+          aws lambda invoke --function-name tasks-migrate-dev --cli-read-timeout <span class="n">900</span> out.json
+          cat out.json
+          grep -q <span class="s">'&quot;ok&quot;: true'</span> out.json
+      - name: Smoke test
+        run: |
+          URL=$(aws cloudformation describe-stacks --stack-name tasks-api-dev --query <span class="s">&quot;Stacks[0].Outputs[?OutputKey=='ApiUrl'].OutputValue&quot;</span> --output text)
+          code=$(curl -s -o /dev/<span class="b">null</span> -w <span class="s">&quot;%{http_code}&quot;</span> <span class="s">&quot;$URL/tasks&quot;</span>)
+          test <span class="s">&quot;$code&quot;</span> = <span class="s">&quot;401&quot;</span>     <span class="c"># API sống và authorizer đang chặn request không có token</span>
+
+  deploy-prod:
+    needs: deploy-dev
+    runs-on: ubuntu-latest
+    environment: prod          <span class="c"># cấu hình &quot;Required reviewers&quot; cho environment này trên GitHub</span>
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: <span class="s">&quot;3.13&quot;</span> }
+      - uses: aws-actions/setup-sam@v2
+        with: { use-installer: <span class="b">true</span> }
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: arn:aws:iam::<span class="n">333333333333</span>:role/gha-deploy-prod
+          aws-region: ap-southeast-<span class="n">1</span>
+      - run: sam build
+      - run: sam deploy --config-env prod --no-confirm-changeset --no-fail-on-empty-changeset
+      - run: aws lambda invoke --function-name tasks-migrate-prod --cli-read-timeout <span class="n">900</span> out.json &amp;&amp; cat out.json</code></pre></div>
+<ul>
+<li>Runner <code>ubuntu-latest</code> là Linux, nên <code>sam build</code> không cần container vẫn có đúng thư viện Linux.</li>
+<li>GitHub <b>Environments</b> (Settings, Environments): đặt <b>Required reviewers</b> cho <code>prod</code>. Job dừng chờ người duyệt bấm Approve.</li>
+<li>Migration chạy <b>sau</b> deploy code là an toàn khi migration theo nguyên tắc "mở rộng trước" (bài 12). Nếu code mới cần cột mới ngay lập tức, chạy migration trước bước deploy.</li>
+</ul>
+
+<h2 id="version-alias-va-trien-khai-dan"><a href="#version-alias-va-trien-khai-dan" class="anchor" aria-hidden="true">#</a>Version, alias và triển khai dần</h2>
+<p>Mỗi lần publish, Lambda tạo một <b>version</b> bất biến (1, 2, 3...). <b>Alias</b> (ví dụ <code>live</code>) là con trỏ tới một version. API Gateway gọi alias, nên rollback chỉ là trỏ alias về version cũ, mất vài giây.</p>
+<div class="code"><div class="code-h"><span>template.yaml (thêm vào TasksFunction)</span><button class="copy" type="button">Sao chép</button></div><pre><code>      AutoPublishAlias: live
+      DeploymentPreference:
+        Type: !If [IsProd, Canary10Percent5Minutes, AllAtOnce]
+        Alarms:
+          - !Ref TasksErrorsAlarm</code></pre></div>
+<p>Với <code>Canary10Percent5Minutes</code>, CodeDeploy chuyển 10% request sang version mới trong 5 phút. Nếu alarm lỗi kêu trong thời gian đó, tự động chuyển 100% về version cũ. Không kêu thì chuyển nốt 90%.</p>
+<figure class="dg"><svg viewBox="0 0 362 86" style="min-width:362px;max-width:362px" role="img" aria-label="Canary: một phần nhỏ người dùng thử version mới trước"><g class="nd go"><rect x="10" y="10" width="116" height="66" rx="10"/><text x="68" y="48" class="tt" text-anchor="middle">alias live</text></g><line x1="128" y1="43" x2="192" y2="43" class="ln" marker-end="url(#ar)"/><text x="161" y="34" class="tl" text-anchor="middle">90%</text><g class="nd ok"><rect x="196" y="10" width="156" height="66" rx="10"/><text x="274" y="48" class="tt" text-anchor="middle">version 41 (cũ)</text></g></svg><figcaption>Canary: một phần nhỏ người dùng thử version mới trước</figcaption></figure>
+<figure class="dg"><svg viewBox="0 0 477.20000000000005 86" style="min-width:477.20000000000005px;max-width:477.20000000000005px" role="img" aria-label="Sơ đồ"><g class="nd go"><rect x="10" y="10" width="116" height="66" rx="10"/><text x="68" y="48" class="tt" text-anchor="middle">alias live</text></g><line x1="128" y1="43" x2="262.48" y2="43" class="ln" marker-end="url(#ar)"/><text x="196.24" y="34" class="tl" text-anchor="middle">10% trong 5 phút</text><g class="nd warn"><rect x="266.48" y="10" width="200.72000000000003" height="66" rx="10"/><text x="366.84000000000003" y="40" class="tt" text-anchor="middle">version 42 (mới)</text><text x="366.84000000000003" y="58" class="ts" text-anchor="middle">alarm lỗi kêu thì rollback</text></g></svg></figure>
+
+<h3>Rollback bằng tay</h3>
+<div class="code"><div class="code-h"><span>PowerShell (Windows)</span><button class="copy" type="button">Sao chép</button></div><pre><code><span class="k">aws</span> lambda list-versions-by-function --function-name tasks-api-prod --query <span class="s">&quot;Versions[-5:].[Version,LastModified,Description]&quot;</span> --output table
+<span class="k">aws</span> lambda update-alias --function-name tasks-api-prod --name live --function-version <span class="n">41</span></code></pre></div>
+<p>Chỉ dùng để chữa cháy. Sau đó revert commit trên Git và deploy lại, để template và thực tế khớp nhau. Lưu ý: rollback code không rollback database, đó là thêm một lý do để migration luôn tương thích ngược.</p>
+
+<h2 id="frontend-amplify-hosting-tu-lo"><a href="#frontend-amplify-hosting-tu-lo" class="anchor" aria-hidden="true">#</a>Frontend: Amplify Hosting tự lo</h2>
+<p>Angular trên Amplify Hosting đã có CI/CD sẵn: nối nhánh <code>main</code> với môi trường prod, nhánh <code>develop</code> với dev. Push là build và deploy. Bật <b>Pull request previews</b> để mỗi PR có một URL xem thử.</p>
+<aside class="real"><p>Thứ tự deploy khi một tính năng đụng cả FE và BE: <b>backend trước</b> (API mới tương thích ngược với FE cũ), rồi mới frontend dùng API mới. Không bao giờ để FE gọi một API chưa tồn tại trên môi trường đó.</p></aside>
+
+<h2 id="checklist-pipeline-tot"><a href="#checklist-pipeline-tot" class="anchor" aria-hidden="true">#</a>Checklist pipeline tốt</h2>
+<ul>
+<li>PR nào cũng chạy test, lint, <code>sam validate</code>. Nhánh chính được bảo vệ: phải xanh và có review.</li>
+<li>Không có access key lâu dài trong CI. Mỗi môi trường một role riêng, quyền hẹp.</li>
+<li>Prod có người duyệt, có canary + alarm, có cách rollback trong một lệnh.</li>
+<li>Migration chạy tự động, có khoá chống chạy đồng thời.</li>
+<li>Smoke test sau deploy: gọi thử vài API chính.</li>
+<li>Thông báo kết quả deploy vào kênh chat của đội.</li>
+</ul>
+
+<div class="quiz"><p class="qq"><b>Câu hỏi nhanh.</b> Vì sao trust policy của role deploy phải giới hạn token.actions.githubusercontent.com:sub?</p><div class="qo"><button type="button" class="opt">Để deploy nhanh hơn</button><button type="button" class="opt" data-ok>Để chỉ đúng repo (và nhánh / environment) được lấy quyền, không phải bất kỳ repo GitHub nào</button><button type="button" class="opt">Vì GitHub yêu cầu</button><button type="button" class="opt">Để không phải tạo OIDC provider</button></div><p class="why" hidden>Thiếu điều kiện sub, mọi workflow trên GitHub dùng cùng audience đều có thể assume role của bạn.</p></div>
+<div class="quiz"><p class="qq"><b>Câu hỏi nhanh.</b> Version 42 lỗi trên production. Cách nhanh nhất để khôi phục khi hàm dùng alias live?</p><div class="qo"><button type="button" class="opt" data-ok>aws lambda update-alias trỏ live về version 41</button><button type="button" class="opt">Xoá hàm và tạo lại</button><button type="button" class="opt">Sửa code trên Console</button><button type="button" class="opt">Chờ pipeline chạy lại từ đầu</button></div><p class="why" hidden>Alias chỉ là con trỏ, đổi trong vài giây. Sau đó sửa đúng quy trình qua Git.</p></div>
+
+<details class="ex"><summary>Dựng pipeline cho dự án học</summary>
+<ol>
+<li>Tạo repo GitHub cho API công việc, thêm workflow như trên (chỉ job test và deploy-dev).</li>
+<li>Tạo OIDC provider và role <code>gha-deploy-dev</code> trên tài khoản cá nhân, điều kiện <code>sub</code> đúng repo của bạn và environment <code>dev</code>.</li>
+<li>Tạo PR làm hỏng một test, xem PR bị chặn. Sửa, merge, xem tự deploy.</li>
+<li>Thêm <code>AutoPublishAlias</code>, deploy hai lần, thử rollback alias bằng CLI.</li>
+</ol>
+<details class="sol"><summary>Lỗi hay gặp</summary>
+<ul>
+<li><code>Not authorized to perform sts:AssumeRoleWithWebIdentity</code>: sai điều kiện <code>sub</code> (gõ sai tên repo, quên <code>environment:dev</code>), hoặc workflow thiếu <code>permissions: id-token: write</code>.</li>
+<li>Deploy báo thiếu quyền <code>iam:CreateRole</code> / <code>iam:PassRole</code>: role deploy cần quyền tạo và gắn role cho hàm. Giới hạn bằng điều kiện tên role có tiền tố <code>tasks-api-</code>.</li>
+<li>Muốn xem token OIDC chứa gì: thêm bước in <code>sub</code> bằng action <code>github/actions-oidc-debugger</code> (chỉ trên repo thử nghiệm).</li>
+</ul>
+</details>
+</details>
+</div>
   <div class="done-box"><button class="done-btn" type="button" data-slug="ci-cd">Đánh dấu đã học xong bài này</button></div>
   <nav class="pn"><a class="prev" href="test.html"><small>Bài trước</small>Test Lambda: pytest, moto, database thật, debug</a><a class="next" href="giam-sat.html"><small>Bài tiếp theo</small>Giám sát và gỡ lỗi production</a></nav>
 </article></main>
-  
+  <nav class="toc" aria-label="Trong bài này"><div class="toc-h">Trong bài này</div><a href="#nhieu-moi-truong">Nhiều môi trường</a><a href="#deploy-tu-github-actions-khong-can-access-key">Deploy từ GitHub Actions không cần access key</a><a href="#version-alias-va-trien-khai-dan">Version, alias và triển khai dần</a><a href="#frontend-amplify-hosting-tu-lo">Frontend: Amplify Hosting tự lo</a><a href="#checklist-pipeline-tot">Checklist pipeline tốt</a></nav>
 </div>
 </body>
 </html>

@@ -169,11 +169,11 @@ Outputs:
 <h2>sam build</h2>
 <pre lang="ps">
 sam validate --lint        # kiểm tra template
-sam build                  # cài requirements.txt (bản Windows nếu không dùng container!)
+sam build                  # cài requirements.txt bằng Python trên máy (phải đúng phiên bản của runtime)
 sam build --use-container  # khuyên dùng trên Windows: build trong image Linux giống Lambda
 </pre>
 <p>Kết quả nằm ở <code>.aws-sam/build/</code>, mỗi hàm một thư mục đã có đủ thư viện. Thêm <code>.aws-sam/</code> vào <code>.gitignore</code>.</p>
-<aside class="warn"><p><code>sam build</code> không có <code>--use-container</code> sẽ chạy pip trên Windows, gặp đúng vấn đề wheel Windows ở bài {{n:dong-goi}} với psycopg, pydantic. Trên Windows, gần như luôn dùng <code>--use-container</code> (cần Docker Desktop đang chạy).</p></aside>
+<aside class="warn"><p><code>sam build</code> không có <code>--use-container</code> cần <b>đúng phiên bản Python của runtime</b> trên PATH (runtime <code>python3.13</code> thì máy phải có Python 3.13). Nó cố tải wheel Linux đúng kiến trúc cho thư viện có phần biên dịch, nhưng thư viện nào không có wheel Linux sẵn sẽ bị build trên Windows và lỗi khi lên Lambda (bài {{n:dong-goi}}). Trên Windows, <code>--use-container</code> (cần Docker Desktop đang chạy) là cách chắc chắn nhất.</p></aside>
 
 <h2>Chạy ở máy</h2>
 <h3>sam local invoke: gọi hàm với một event</h3>
@@ -301,12 +301,12 @@ aws cloudformation describe-stack-events --stack-name tasks-api-dev `
 <li>Chạy <code>sam build</code> rồi xem <code>.aws-sam/build/template.yaml</code> nếu muốn thấy template đã được mở rộng.</li>
 </ol>
 
-<quiz q="Bạn chạy sam build trên Windows (không có --use-container), deploy thành công nhưng hàm báo No module named 'psycopg_binary'. Vì sao?">
-+ sam build đã cài wheel Windows của psycopg, Lambda Linux không dùng được
-- Template thiếu Layers
-- Runtime sai
-- Quên sam validate
-? Không có --use-container, sam build dùng pip trên máy bạn. Dùng sam build --use-container để có bản Linux.
+<quiz q="sam build báo: Binary validation failed for python ... which did not satisfy constraints for runtime: python3.13. Do you have python for runtime: python3.13 on your PATH? Cách nhanh nhất?">
+- Đổi runtime trong template sang phiên bản đang cài
++ Cài Python 3.13 cho máy (hoặc chạy sam build --use-container để build trong image có sẵn Python 3.13)
+- Xoá thư mục .aws-sam
+- Chạy sam validate
+? Build không dùng container cần đúng phiên bản Python của runtime trên máy. Đổi runtime để chiều máy của mình là sai hướng.
 </quiz>
 <quiz q="sam local start-api trả 401 cho mọi request dù code đúng. Nguyên nhân?">
 - Docker chưa chạy

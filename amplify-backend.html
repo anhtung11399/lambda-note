@@ -35,11 +35,279 @@
     <p class="lead">Nhận biết Gen 1 hay Gen 2, thêm hàm Python, REST API, môi trường, amplify push / sandbox, cho Lambda Amplify vào VPC để gặp RDS, Amplify Hosting cho Angular.</p>
     <div class="goals"><b>Học xong bài này bạn sẽ:</b><ul><li>Biết dự án của mình dùng Amplify thế hệ nào</li><li>Thêm và deploy một Lambda Python trong Amplify</li><li>Không phá môi trường của đồng đội</li></ul></div>
   </header>
-  <div class="prose"><p>Bài này đang được viết.</p></div>
+  <div class="prose"><h2 id="du-an-cua-ban-dung-amplify-the-he-nao"><a href="#du-an-cua-ban-dung-amplify-the-he-nao" class="anchor" aria-hidden="true">#</a>Dự án của bạn dùng Amplify thế hệ nào?</h2>
+<p>Việc đầu tiên khi mở repo. Hai thế hệ khác nhau hoàn toàn về lệnh, cấu trúc và cách thêm Lambda Python.</p>
+<table>
+<tr><th>Dấu hiệu</th><th>Gen 1</th><th>Gen 2</th></tr>
+<tr><td>Thư mục</td><td><code>amplify/backend/</code>, <code>amplify/team-provider-info.json</code>, <code>amplify/.config/</code></td><td><code>amplify/backend.ts</code>, <code>amplify/auth/resource.ts</code></td></tr>
+<tr><td>Công cụ</td><td><code>amplify</code> CLI cài toàn cục (<code>@aws-amplify/cli</code>)</td><td><code>npx ampx</code> (gói <code>@aws-amplify/backend-cli</code> trong devDependencies)</td></tr>
+<tr><td>File cấu hình FE</td><td><code>aws-exports.js</code> / <code>amplifyconfiguration.json</code></td><td><code>amplify_outputs.json</code></td></tr>
+<tr><td>Thêm Lambda</td><td><code>amplify add function</code> (có chọn Python)</td><td><code>defineFunction</code> (TypeScript). Python thêm qua CDK</td></tr>
+<tr><td>Môi trường</td><td><code>amplify env</code>: dev, staging, prod</td><td>Mỗi nhánh Git một môi trường + sandbox riêng cho từng dev</td></tr>
+<tr><td>Trạng thái</td><td>Đang ở chế độ bảo trì, AWS khuyến nghị dự án mới dùng Gen 2</td><td>Phiên bản hiện tại</td></tr>
+</table>
+<aside class="real"><p>Nhiều dự án "Amplify + Lambda Python + RDS" thực tế là: Amplify (Gen 1 hoặc Gen 2) lo <b>Cognito và hosting Angular</b>, còn API Lambda Python + RDS nằm trong một stack <b>SAM / CDK riêng</b> (bài 17) vì cần VPC, RDS Proxy, migration. Mở repo, nếu thấy <code>template.yaml</code> hay thư mục <code>cdk/</code> bên cạnh <code>amplify/</code> thì đó là mô hình này.</p></aside>
+
+<h2 id="amplify-gen-1"><a href="#amplify-gen-1" class="anchor" aria-hidden="true">#</a>Amplify Gen 1</h2>
+<h3>Cài đặt và kéo môi trường về máy</h3>
+<div class="code"><div class="code-h"><span>PowerShell (Windows)</span><button class="copy" type="button">Sao chép</button></div><pre><code><span class="k">npm</span> install -g @<span class="k">aws</span>-<span class="k">amplify</span>/cli
+<span class="k">amplify</span> --version
+
+<span class="c"># Repo đã có thư mục amplify/: kéo cấu hình môi trường dev về</span>
+<span class="k">amplify</span> pull --appId d1abcdefgh12 --envName dev --profile duan-dev
+<span class="k">amplify</span> status</code></pre></div>
+<div class="term sim" role="img" aria-label="Terminal — kết quả minh hoạ"><div class="term-h"><i></i><i></i><i></i><span>Terminal — kết quả minh hoạ</span><b class="term-sim">Mô phỏng</b></div><pre>    Current Environment: dev
+
+┌──────────┬─────────────────────┬───────────┬───────────────────┐
+│ Category │ Resource name       │ Operation │ Provider plugin   │
+├──────────┼─────────────────────┼───────────┼───────────────────┤
+│ Function │ tasksHandler        │ Update    │ awscloudformation │
+├──────────┼─────────────────────┼───────────┼───────────────────┤
+│ Auth     │ quanlycongviec7a1b  │ No Change │ awscloudformation │
+├──────────┼─────────────────────┼───────────┼───────────────────┤
+│ Api      │ tasksApi            │ No Change │ awscloudformation │
+└──────────┴─────────────────────┴───────────┴───────────────────┘
+
+REST API endpoint: https://abc123.execute-api.ap-southeast-1.amazonaws.com/dev</pre></div>
+<p><code>appId</code> lấy ở Amplify Console (App settings) hoặc file <code>amplify/team-provider-info.json</code>. Cột <b>Operation</b> cho biết thay đổi ở máy bạn chưa được push.</p>
+
+<h3>Cấu trúc thư mục Gen 1</h3>
+<div class="code"><div class="code-h"><span>amplify/ (Gen 1)</span><button class="copy" type="button">Sao chép</button></div><pre><code>amplify/
+├── backend/
+│   ├── backend-config.json                # danh sách tài nguyên và phụ thuộc
+│   ├── auth/quanlycongviec7a1b/            # Cognito
+│   ├── api/tasksApi/cli-inputs.json        # REST API: đường dẫn, quyền
+│   └── function/tasksHandler/
+│       ├── src/
+│       │   ├── index.py                    # handler: def handler(event, context)
+│       │   └── event.json                  # event mẫu cho amplify mock
+│       ├── Pipfile                         # thư viện Python (pipenv)
+│       ├── Pipfile.lock
+│       ├── tasksHandler-cloudformation-template.json   # Lambda, role, runtime, timeout... SỬA ĐƯỢC
+│       ├── custom-policies.json            # thêm quyền IAM
+│       └── function-parameters.json
+├── team-provider-info.json                 # tham số theo môi trường
+└── .config/</code></pre></div>
+
+<h3>Thêm một hàm Python</h3>
+<div class="code"><div class="code-h"><span>PowerShell (Windows)</span><button class="copy" type="button">Sao chép</button></div><pre><code><span class="k">pip</span> install pipenv                  <span class="c"># Amplify Gen 1 dùng pipenv để cài thư viện Python</span>
+<span class="k">amplify</span> add function</code></pre></div>
+<div class="term sim" role="img" aria-label="Terminal — kết quả minh hoạ"><div class="term-h"><i></i><i></i><i></i><span>Terminal — kết quả minh hoạ</span><b class="term-sim">Mô phỏng</b></div><pre>? Select which capability you want to add: Lambda function (serverless function)
+? Provide an AWS Lambda function name: reportsHandler
+? Choose the runtime that you want to use: Python
+Only one template found - using Hello World by default.
+? Do you want to configure advanced settings? Yes
+? Do you want to access other resources in this project from your Lambda function? Yes
+? Select the categories you want this function to have access to. auth
+? Select the operations you want to permit on quanlycongviec7a1b: read
+? Do you want to invoke this function on a recurring schedule? No
+? Do you want to enable Lambda layers for this function? No
+? Do you want to configure environment variables for this function? Yes
+? Do you want to configure secret values this function can access? No
+✅ Successfully added resource reportsHandler locally.</pre></div>
+<div class="code"><div class="code-h"><span>amplify/backend/function/reportsHandler/src/index.py</span><button class="copy" type="button">Sao chép</button></div><pre><code><span class="k">import</span> json
+<span class="k">import</span> os
+
+
+<span class="k">def</span> <span class="f">handler</span>(event, context):
+    <span class="c"># Amplify tự thêm biến môi trường như ENV (dev / prod), REGION, AUTH_..._USERPOOLID</span>
+    <span class="k">return</span> {
+        <span class="s">&quot;statusCode&quot;</span>: <span class="n">200</span>,
+        <span class="s">&quot;headers&quot;</span>: {<span class="s">&quot;Access-Control-Allow-Origin&quot;</span>: <span class="s">&quot;*&quot;</span>, <span class="s">&quot;Access-Control-Allow-Headers&quot;</span>: <span class="s">&quot;*&quot;</span>},
+        <span class="s">&quot;body&quot;</span>: json.<span class="f">dumps</span>({<span class="s">&quot;env&quot;</span>: os.environ.<span class="f">get</span>(<span class="s">&quot;ENV&quot;</span>), <span class="s">&quot;ok&quot;</span>: <span class="k">True</span>}),
+    }</code></pre></div>
+<div class="code"><div class="code-h"><span>PowerShell (Windows)</span><button class="copy" type="button">Sao chép</button></div><pre><code><span class="k">cd</span> <span class="k">amplify</span>\backend\function\reportsHandler
+pipenv install psycopg[binary] <span class="k">aws</span>-lambda-powertools pydantic   <span class="c"># ghi vào Pipfile</span>
+<span class="k">cd</span> ..\..\..\..
+<span class="k">amplify</span> mock function reportsHandler --event src/event.json       <span class="c"># chạy thử ở máy</span>
+<span class="k">amplify</span> push                                                      <span class="c"># deploy lên môi trường hiện tại</span></code></pre></div>
+<aside class="warn"><p>Amplify Gen 1 cài thư viện bằng pipenv <b>trên máy bạn</b>. Trên Windows, thư viện có phần biên dịch (psycopg, pydantic) sẽ là bản Windows và lỗi trên Lambda (bài 16). Cách xử lý hay dùng: đưa các thư viện đó vào một <b>Lambda layer</b> build đúng cho Linux rồi gắn vào hàm, hoặc dùng thư viện thuần Python (<code>pg8000</code>), hoặc chạy <code>amplify push</code> từ CI / WSL (Linux).</p></aside>
+
+<h3>Sửa cấu hình hàm: runtime, timeout, VPC</h3>
+<p>Gen 1 cho phép sửa trực tiếp file CloudFormation của hàm. Ví dụ dự án cũ còn để <code>python3.8</code> (đã hết hỗ trợ), timeout 25 giây, và cần vào VPC để gặp RDS:</p>
+<div class="code"><div class="code-h"><span>tasksHandler-cloudformation-template.json (đoạn trong LambdaFunction.Properties)</span><button class="copy" type="button">Sao chép</button></div><pre><code><span class="s">&quot;Runtime&quot;</span>: <span class="s">&quot;python3.13&quot;</span>,
+<span class="s">&quot;Timeout&quot;</span>: <span class="n">20</span>,
+<span class="s">&quot;MemorySize&quot;</span>: <span class="n">1024</span>,
+<span class="s">&quot;VpcConfig&quot;</span>: {
+  <span class="s">&quot;SubnetIds&quot;</span>: [<span class="s">&quot;subnet-0aaa1111private&quot;</span>, <span class="s">&quot;subnet-0bbb2222private&quot;</span>],
+  <span class="s">&quot;SecurityGroupIds&quot;</span>: [<span class="s">&quot;sg-0lambda123456789ab&quot;</span>]
+},</code></pre></div>
+<p>Và thêm quyền tạo network interface cho role của hàm, cùng quyền đọc secret, qua <code>custom-policies.json</code>:</p>
+<div class="code"><div class="code-h"><span>amplify/backend/function/tasksHandler/custom-policies.json</span><button class="copy" type="button">Sao chép</button></div><pre><code>[
+  {
+    <span class="s">&quot;Action&quot;</span>: [<span class="s">&quot;ec2:CreateNetworkInterface&quot;</span>, <span class="s">&quot;ec2:DescribeNetworkInterfaces&quot;</span>, <span class="s">&quot;ec2:DeleteNetworkInterface&quot;</span>,
+               <span class="s">&quot;ec2:AssignPrivateIpAddresses&quot;</span>, <span class="s">&quot;ec2:UnassignPrivateIpAddresses&quot;</span>],
+    <span class="s">&quot;Resource&quot;</span>: [<span class="s">&quot;*&quot;</span>]
+  },
+  {
+    <span class="s">&quot;Action&quot;</span>: [<span class="s">&quot;secretsmanager:GetSecretValue&quot;</span>],
+    <span class="s">&quot;Resource&quot;</span>: [<span class="s">&quot;arn:aws:secretsmanager:ap-southeast-1:111111111111:secret:dev/app/db-*&quot;</span>]
+  }
+]</code></pre></div>
+<aside class="tip"><p>Subnet / security group khác nhau giữa dev và prod: khai báo chúng thành tham số trong file template và đặt giá trị cho từng môi trường trong <code>team-provider-info.json</code> (mục <code>categories.function.tasksHandler</code>), thay vì ghi cứng.</p></aside>
+
+<h3>REST API trong Gen 1</h3>
+<div class="code"><div class="code-h"><span>PowerShell (Windows)</span><button class="copy" type="button">Sao chép</button></div><pre><code><span class="k">amplify</span> add api      <span class="c"># chọn REST, đường dẫn /tasks, chọn hàm tasksHandler, Restrict API access: Authenticated users</span>
+<span class="k">amplify</span> update api   <span class="c"># thêm đường dẫn mới, ví dụ /reports trỏ tới reportsHandler</span></code></pre></div>
+<p>Amplify tạo route <code>/tasks</code> và <code>/tasks/{proxy+}</code> (method ANY) trỏ vào hàm, nên hàm phải tự định tuyến (bài 7). Chọn "Authenticated users" thì API dùng <b>IAM authorization qua identity pool</b>: đọc user theo cách ở bài 14. Muốn đổi sang Cognito User Pool authorizer, dùng <code>amplify override api</code> hoặc dựng API bằng SAM.</p>
+
+<h3>Môi trường trong Gen 1</h3>
+<div class="code"><div class="code-h"><span>PowerShell (Windows)</span><button class="copy" type="button">Sao chép</button></div><pre><code><span class="k">amplify</span> env list
+<span class="k">amplify</span> env checkout dev      <span class="c"># chuyển máy bạn sang môi trường dev</span>
+<span class="k">amplify</span> env add               <span class="c"># tạo môi trường mới (ví dụ staging), tạo cả bộ tài nguyên mới</span></code></pre></div>
+<aside class="warn"><p><code>amplify push</code> deploy lên <b>môi trường đang checkout</b>, ảnh hưởng mọi người dùng chung môi trường đó. Luôn chạy <code>amplify status</code> trước khi push để biết đang ở môi trường nào và sẽ thay đổi gì. Không push từ máy cá nhân lên prod. Khi hai người cùng push vào dev, người sau có thể ghi đè thay đổi của người trước nếu chưa <code>git pull</code> và <code>amplify pull</code>.</p></aside>
+
+<h2 id="amplify-gen-2"><a href="#amplify-gen-2" class="anchor" aria-hidden="true">#</a>Amplify Gen 2</h2>
+<h3>Cấu trúc và sandbox</h3>
+<div class="code"><div class="code-h"><span>amplify/ (Gen 2)</span><button class="copy" type="button">Sao chép</button></div><pre><code>amplify/
+├── backend.ts               # gom mọi tài nguyên, chỗ để thêm CDK tuỳ ý
+├── auth/resource.ts         # defineAuth: Cognito
+├── data/resource.ts         # defineData: AppSync + DynamoDB (nếu dùng)
+└── functions/
+    └── reports/
+        ├── resource.ts      # khai báo hàm
+        └── handler.py       # code Python (khi dùng hàm tuỳ chỉnh)</code></pre></div>
+<div class="code"><div class="code-h"><span>PowerShell (Windows)</span><button class="copy" type="button">Sao chép</button></div><pre><code><span class="k">npm</span> install
+<span class="k">npx</span> ampx sandbox --profile duan-dev      <span class="c"># dựng môi trường RIÊNG của bạn trên cloud, tự cập nhật khi sửa file</span>
+<span class="k">npx</span> ampx sandbox delete                  <span class="c"># xoá sandbox khi xong việc</span></code></pre></div>
+<p>Sandbox là điểm mạnh của Gen 2: mỗi developer một bộ Cognito / API / hàm riêng, sửa thoải mái không ảnh hưởng ai. Môi trường dùng chung (dev, prod) được deploy tự động bởi Amplify Hosting khi push vào nhánh Git tương ứng.</p>
+
+<h3>Thêm hàm Python vào Gen 2</h3>
+<p><code>defineFunction</code> mặc định dành cho TypeScript. Với Python, truyền vào một hàm trả về construct Lambda của CDK, kèm bước đóng gói thư viện:</p>
+<div class="code"><div class="code-h"><span>amplify/functions/reports/resource.ts</span><button class="copy" type="button">Sao chép</button></div><pre><code><span class="k">import</span> { execSync } <span class="k">from</span> <span class="s">'node:child_process'</span>;
+<span class="k">import</span> * as fs <span class="k">from</span> <span class="s">'node:fs'</span>;
+<span class="k">import</span> * as path <span class="k">from</span> <span class="s">'node:path'</span>;
+<span class="k">import</span> { fileURLToPath } <span class="k">from</span> <span class="s">'node:url'</span>;
+<span class="k">import</span> { defineFunction } <span class="k">from</span> <span class="s">'@aws-amplify/backend'</span>;
+<span class="k">import</span> { DockerImage, Duration } <span class="k">from</span> <span class="s">'aws-cdk-lib'</span>;
+<span class="k">import</span> { Architecture, Code, Function, Runtime } <span class="k">from</span> <span class="s">'aws-cdk-lib/aws-lambda'</span>;
+
+<span class="k">const</span> functionDir = path.<span class="f">dirname</span>(<span class="f">fileURLToPath</span>(<span class="k">import</span>.meta.url));
+
+<span class="k">export</span> <span class="k">const</span> reports = <span class="f">defineFunction</span>((scope) =&gt;
+  <span class="k">new</span> <span class="f">Function</span>(scope, <span class="s">'reports'</span>, {
+    runtime: Runtime.PYTHON_3_13,
+    architecture: Architecture.ARM_64,
+    handler: <span class="s">'handler.handler'</span>,
+    timeout: Duration.<span class="f">seconds</span>(<span class="n">20</span>),
+    memorySize: <span class="n">1024</span>,
+    code: Code.<span class="f">fromAsset</span>(functionDir, {
+      bundling: {
+        image: DockerImage.<span class="f">fromRegistry</span>(<span class="s">'dummy'</span>),     <span class="c">// không dùng Docker, chỉ dùng bundling &quot;local&quot; bên dưới</span>
+        local: {
+          <span class="f">tryBundle</span>(outputDir: <span class="t">string</span>) {
+            <span class="f">execSync</span>(
+              <span class="s">`python -m pip install -r &quot;${path.join(functionDir, 'requirements.txt')}&quot; -t &quot;${outputDir}&quot; `</span> +
+                <span class="s">'--platform manylinux2014_aarch64 --platform manylinux_2_28_aarch64 '</span> +
+                <span class="s">'--implementation cp --python-version 3.13 --only-binary=:all: --upgrade'</span>,
+              { stdio: <span class="s">'inherit'</span> },
+            );
+            <span class="k">for</span> (<span class="k">const</span> f <span class="k">of</span> fs.<span class="f">readdirSync</span>(functionDir)) {
+              <span class="k">if</span> (f.<span class="f">endsWith</span>(<span class="s">'.py'</span>)) fs.<span class="f">copyFileSync</span>(path.<span class="f">join</span>(functionDir, f), path.<span class="f">join</span>(outputDir, f));
+            }
+            <span class="k">return</span> <span class="b">true</span>;
+          },
+        },
+      },
+    }),
+  }),
+);</code></pre></div>
+<div class="code"><div class="code-h"><span>amplify/backend.ts</span><button class="copy" type="button">Sao chép</button></div><pre><code><span class="k">import</span> { defineBackend } <span class="k">from</span> <span class="s">'@aws-amplify/backend'</span>;
+<span class="k">import</span> { Stack } <span class="k">from</span> <span class="s">'aws-cdk-lib'</span>;
+<span class="k">import</span> { AuthorizationType, CognitoUserPoolsAuthorizer, Cors, LambdaIntegration, RestApi } <span class="k">from</span> <span class="s">'aws-cdk-lib/aws-apigateway'</span>;
+<span class="k">import</span> { auth } <span class="k">from</span> <span class="s">'./auth/resource'</span>;
+<span class="k">import</span> { reports } <span class="k">from</span> <span class="s">'./functions/reports/resource'</span>;
+
+<span class="k">const</span> backend = <span class="f">defineBackend</span>({ auth, reports });
+
+<span class="k">const</span> apiStack = backend.<span class="f">createStack</span>(<span class="s">'api-stack'</span>);
+<span class="k">const</span> api = <span class="k">new</span> <span class="f">RestApi</span>(apiStack, <span class="s">'ReportsApi'</span>, {
+  restApiName: <span class="s">'reportsApi'</span>,
+  deployOptions: { stageName: <span class="s">'api'</span> },
+  defaultCorsPreflightOptions: { allowOrigins: Cors.ALL_ORIGINS, allowMethods: Cors.ALL_METHODS, allowHeaders: [<span class="s">'Content-Type'</span>, <span class="s">'Authorization'</span>] },
+});
+<span class="k">const</span> authorizer = <span class="k">new</span> <span class="f">CognitoUserPoolsAuthorizer</span>(apiStack, <span class="s">'CognitoAuth'</span>, {
+  cognitoUserPools: [backend.auth.resources.userPool],
+});
+<span class="k">const</span> reportsPath = api.root.<span class="f">addResource</span>(<span class="s">'reports'</span>);
+reportsPath.<span class="f">addMethod</span>(<span class="s">'GET'</span>, <span class="k">new</span> <span class="f">LambdaIntegration</span>(backend.reports.resources.lambda), {
+  authorizationType: AuthorizationType.COGNITO,
+  authorizer,
+});
+
+<span class="c">// Đưa thông tin API vào amplify_outputs.json để Angular dùng Amplify REST</span>
+backend.<span class="f">addOutput</span>({
+  custom: {
+    API: { [api.restApiName]: { endpoint: api.url, region: Stack.<span class="k">of</span>(api).region, apiName: api.restApiName } },
+  },
+});</code></pre></div>
+<div class="code"><div class="code-h"><span>src/main.ts (Angular, Gen 2 + REST API tuỳ chỉnh)</span><button class="copy" type="button">Sao chép</button></div><pre><code><span class="k">import</span> { Amplify } <span class="k">from</span> <span class="s">'aws-amplify'</span>;
+<span class="k">import</span> outputs <span class="k">from</span> <span class="s">'../amplify_outputs.json'</span>;
+
+Amplify.<span class="f">configure</span>(outputs);
+<span class="k">const</span> existing = Amplify.<span class="f">getConfig</span>();
+Amplify.<span class="f">configure</span>({ ...existing, API: { ...existing.API, REST: outputs.custom.API } });</code></pre></div>
+<aside class="tip"><p>Muốn hàm Python vào VPC trong Gen 2: thêm <code>vpc</code>, <code>vpcSubnets</code>, <code>securityGroups</code> vào <code>new Function(...)</code> như CDK thông thường (lấy VPC có sẵn bằng <code>Vpc.fromLookup</code> hoặc <code>Vpc.fromVpcAttributes</code>). Quyền đọc secret: <code>secret.grantRead(fn)</code> với <code>Secret.fromSecretCompleteArn</code>.</p></aside>
+
+<h2 id="amplify-hosting-cho-angular"><a href="#amplify-hosting-cho-angular" class="anchor" aria-hidden="true">#</a>Amplify Hosting cho Angular</h2>
+<p>Amplify Hosting nối với repo Git: mỗi lần push vào nhánh, nó build Angular (và backend Gen 2 nếu có), rồi đưa lên CDN.</p>
+<div class="code"><div class="code-h"><span>amplify.yml</span><button class="copy" type="button">Sao chép</button></div><pre><code>version: <span class="n">1</span>
+backend:                       <span class="c"># chỉ có với Gen 2</span>
+  phases:
+    build:
+      commands:
+        - npm ci
+        - npx ampx pipeline-deploy --branch $AWS_BRANCH --app-id $AWS_APP_ID
+frontend:
+  phases:
+    preBuild:
+      commands:
+        - npm ci
+    build:
+      commands:
+        - npx ng build --configuration $NG_CONFIG
+  artifacts:
+    baseDirectory: dist/quan-ly-cong-viec/browser     <span class="c"># Angular 17+ có thêm /browser</span>
+    files:
+      - <span class="s">'**/*'</span>
+  cache:
+    paths:
+      - node_modules/**/*</code></pre></div>
+<ul>
+<li>Biến môi trường theo nhánh (Hosting, Environment variables): <code>NG_CONFIG=production</code> cho nhánh <code>main</code>, <code>development</code> cho nhánh <code>dev</code>.</li>
+<li><b>Rewrites and redirects</b> cho SPA: để mọi đường dẫn như <code>/tasks/42</code> trả về <code>index.html</code>, thêm luật: source <code>&lt;/^[^.]+$|\.(?!(css|gif|ico|jpg|js|png|txt|svg|woff|woff2|ttf|map|json|webp)$)([^.]+$)/&gt;</code>, target <code>/index.html</code>, type <code>200 (Rewrite)</code>. Thiếu luật này, F5 ở trang con bị 404.</li>
+</ul>
+
+<h2 id="quy-tac-lam-viec-nhom-voi-amplify"><a href="#quy-tac-lam-viec-nhom-voi-amplify" class="anchor" aria-hidden="true">#</a>Quy tắc làm việc nhóm với Amplify</h2>
+<ol>
+<li>Luôn <code>git pull</code> rồi <code>amplify pull</code> (Gen 1) trước khi sửa backend.</li>
+<li>Gen 1: chạy <code>amplify status</code> trước <code>amplify push</code>. Chỉ push lên môi trường dev dùng chung, các môi trường khác đi qua pipeline.</li>
+<li>Gen 2: thử trên sandbox của mình, merge vào nhánh dev để pipeline deploy.</li>
+<li>Commit cả thư mục <code>amplify/</code> (trừ các file trong <code>.gitignore</code> mà Amplify sinh sẵn như <code>amplify/#current-cloud-backend</code>, <code>amplify/.config/local-*</code>).</li>
+<li>Không sửa tay tài nguyên do Amplify quản lý trên Console (đổi timeout, thêm biến môi trường): lần push sau sẽ ghi đè.</li>
+</ol>
+
+<div class="quiz"><p class="qq"><b>Câu hỏi nhanh.</b> Repo có amplify/backend/function/... và team-provider-info.json. Lệnh nào để deploy thay đổi của hàm?</p><div class="qo"><button type="button" class="opt" data-ok>amplify push</button><button type="button" class="opt">npx ampx sandbox</button><button type="button" class="opt">sam deploy</button><button type="button" class="opt">npx ampx pipeline-deploy</button></div><p class="why" hidden>Đây là Amplify Gen 1. ampx là lệnh của Gen 2.</p></div>
+<div class="quiz"><p class="qq"><b>Câu hỏi nhanh.</b> Hàm Python của Amplify Gen 1 deploy từ Windows báo No module named 'psycopg_binary'. Hướng xử lý hợp lý nhất?</p><div class="qo"><button type="button" class="opt">Cài lại pipenv</button><button type="button" class="opt" data-ok>Đưa psycopg vào một Lambda layer build bằng wheel Linux (hoặc dùng pg8000), hoặc push từ môi trường Linux</button><button type="button" class="opt">Đổi runtime sang python3.8</button><button type="button" class="opt">Thêm psycopg vào package.json</button></div><p class="why" hidden>Pipenv trên Windows cài bản Windows. Thư viện có phần biên dịch phải được cài cho Linux.</p></div>
+
+<details class="ex"><summary>Thử cả hai thế hệ</summary>
+<ol>
+<li>Gen 1: tạo dự án Angular, <code>amplify init</code>, <code>amplify add auth</code>, <code>amplify add function</code> (Python), <code>amplify add api</code> (REST, /hello), <code>amplify push</code>, gọi API từ Angular bằng <code>get({ apiName, path })</code>.</li>
+<li>Gen 2: <code>npm create amplify@latest</code> trong một dự án Angular khác, thêm hàm Python và REST API như trên, chạy <code>npx ampx sandbox</code>, gọi API.</li>
+<li>Ghi lại: mỗi cách mất bao lâu, đọc user trong Lambda khác nhau ở đâu, xoá môi trường thế nào (<code>amplify delete</code>, <code>npx ampx sandbox delete</code>).</li>
+</ol>
+<details class="sol"><summary>Điểm cần để ý</summary>
+<ul>
+<li>REST API Gen 1 với "Authenticated users" dùng IAM: trong Lambda đọc <code>cognitoAuthenticationProvider</code>. Gen 2 ví dụ trên dùng Cognito authorizer: đọc <code>authorizer.claims</code>.</li>
+<li>Gen 2 sandbox cần quyền tạo CloudFormation, IAM, Lambda trong tài khoản dev. Nếu báo thiếu quyền, xin admin policy <code>AmplifyBackendDeployFullAccess</code>.</li>
+</ul>
+</details>
+</details>
+</div>
   <div class="done-box"><button class="done-btn" type="button" data-slug="amplify-backend">Đánh dấu đã học xong bài này</button></div>
   <nav class="pn"><a class="prev" href="sam.html"><small>Bài trước</small>Hạ tầng dạng code với AWS SAM</a><a class="next" href="test.html"><small>Bài tiếp theo</small>Test Lambda: pytest, moto, database thật, debug</a></nav>
 </article></main>
-  
+  <nav class="toc" aria-label="Trong bài này"><div class="toc-h">Trong bài này</div><a href="#du-an-cua-ban-dung-amplify-the-he-nao">Dự án của bạn dùng Amplify thế hệ nào?</a><a href="#amplify-gen-1">Amplify Gen 1</a><a href="#amplify-gen-2">Amplify Gen 2</a><a href="#amplify-hosting-cho-angular">Amplify Hosting cho Angular</a><a href="#quy-tac-lam-viec-nhom-voi-amplify">Quy tắc làm việc nhóm với Amplify</a></nav>
 </div>
 </body>
 </html>
