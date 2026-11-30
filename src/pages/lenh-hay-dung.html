@@ -1,1 +1,181 @@
-<p>Đang viết.</p>
+<p>Các lệnh chạy trong <b>PowerShell</b> trên Windows. Thay <code>TEN_HAM</code>, <code>API_ID</code>... bằng giá trị của dự án. Lệnh có thể thay đổi dữ liệu / hạ tầng được đánh dấu <b>THAY ĐỔI</b>.</p>
+
+<h2>Đầu phiên làm việc</h2>
+<pre lang="ps">
+$env:AWS_PROFILE = "duan-dev"            # mọi công cụ AWS dùng profile này
+aws sso login --sso-session congty       # khi phiên SSO hết hạn
+aws sts get-caller-identity              # đang là ai, tài khoản nào
+.\.venv\Scripts\Activate.ps1             # kích hoạt venv Python của dự án
+</pre>
+
+<h2>Python và venv</h2>
+<pre lang="ps">
+py --list                                        # các bản Python đã cài
+py -3.13 -m venv .venv                           # tạo venv
+.\.venv\Scripts\Activate.ps1                     # kích hoạt (bị chặn: Set-ExecutionPolicy -Scope CurrentUser RemoteSigned)
+pip install -r requirements.txt -r requirements-dev.txt
+pip freeze                                       # thư viện đang cài
+pip-audit -r src/requirements.txt                # quét lỗ hổng thư viện
+pytest -q                                        # chạy test
+pytest tests/test_tasks.py -k "khong_xem_duoc" -x -vv   # một test, dừng ở lỗi đầu
+pytest --cov=src --cov-report=term-missing
+deactivate
+</pre>
+
+<h2>Lambda</h2>
+<pre lang="ps">
+aws lambda list-functions --query "Functions[].[FunctionName,Runtime,MemorySize,Timeout,LastModified]" --output table
+aws lambda get-function-configuration --function-name TEN_HAM
+aws lambda get-function --function-name TEN_HAM --query Code.Location --output text    # link tải gói code đang chạy
+
+# Gọi hàm (payload trong file để tránh lỗi dấu nháy)
+aws lambda invoke --function-name TEN_HAM --payload fileb://event.json out.json; Get-Content out.json -Encoding utf8
+
+# THAY ĐỔI: cập nhật code (chỉ khi dự án không quản lý hàm bằng SAM / Amplify)
+aws lambda update-function-code --function-name TEN_HAM --zip-file fileb://function.zip
+aws lambda wait function-updated --function-name TEN_HAM
+
+# Version, alias, rollback
+aws lambda list-versions-by-function --function-name TEN_HAM --query "Versions[-5:].[Version,LastModified]" --output table
+aws lambda update-alias --function-name TEN_HAM --name live --function-version 41      # THAY ĐỔI
+</pre>
+
+<h2>Log</h2>
+<pre lang="ps">
+aws logs tail /aws/lambda/TEN_HAM --since 15m
+aws logs tail /aws/lambda/TEN_HAM --follow
+aws logs tail /aws/lambda/TEN_HAM --since 1h --filter-pattern '{ $.level = "ERROR" }'      # log JSON
+aws logs tail /aws/lambda/TEN_HAM --since 1h --filter-pattern '"Task timed out"'
+sam logs -n TasksFunction --stack-name tasks-api-dev --tail
+</pre>
+<pre lang="sql" file="Logs Insights: lỗi gần nhất">
+fields @timestamp, level, message, exception_name, @requestId
+| filter level = "ERROR" or @message like /Task timed out|Runtime\./
+| sort @timestamp desc | limit 50
+</pre>
+<pre lang="sql" file="Logs Insights: thời gian chạy và cold start theo giờ">
+filter @type = "REPORT"
+| stats count(*) as n, sum(strcontains(@message, "Init Duration")) as cold, pct(@duration, 95) as p95, pct(@duration, 99) as p99 by bin(1h)
+</pre>
+
+<h2>SAM</h2>
+<pre lang="ps">
+sam validate --lint
+sam build --use-container                         # trên Windows nên dùng container
+sam local invoke TasksFunction -e events\list_tasks.json --env-vars env.local.json
+sam local start-api --env-vars env.local.json
+sam local generate-event apigateway aws-proxy --method GET --path tasks
+sam deploy --config-env dev                       # THAY ĐỔI
+sam deploy --guided --config-env dev              # lần đầu
+sam sync --stack-name tasks-api-dev --watch       # THAY ĐỔI, chỉ môi trường cá nhân
+sam list stack-outputs --stack-name tasks-api-dev
+sam delete --stack-name tasks-api-dev             # THAY ĐỔI, xoá cả stack
+</pre>
+
+<h2>CloudFormation</h2>
+<pre lang="ps">
+aws cloudformation describe-stacks --stack-name TEN_STACK --query "Stacks[0].[StackStatus,Outputs]"
+aws cloudformation describe-stack-events --stack-name TEN_STACK `
+  --query "StackEvents[?contains(ResourceStatus,'FAILED')].[Timestamp,LogicalResourceId,ResourceStatusReason]" --output table
+aws cloudformation list-exports --query "Exports[].[Name,Value]" --output table
+</pre>
+
+<h2>Amplify</h2>
+<pre lang="ps">
+# Gen 1
+amplify pull --appId APP_ID --envName dev
+amplify status
+amplify env list; amplify env checkout dev
+amplify mock function TEN_HAM --event src/event.json
+amplify push                                       # THAY ĐỔI môi trường đang checkout
+
+# Gen 2
+npx ampx sandbox                                   # môi trường riêng của bạn
+npx ampx sandbox delete
+npx ampx generate outputs --app-id APP_ID --branch dev    # lấy amplify_outputs.json của một nhánh
+</pre>
+
+<h2>Cognito</h2>
+<pre lang="ps">
+$POOL = "ap-southeast-1_AbCdEf123"; $CLIENT = "xxxxxxxx"
+aws cognito-idp list-users --user-pool-id $POOL --filter 'email = "an@example.com"'
+aws cognito-idp admin-list-groups-for-user --user-pool-id $POOL --username an@example.com
+aws cognito-idp admin-add-user-to-group --user-pool-id $POOL --username an@example.com --group-name admin   # THAY ĐỔI
+aws cognito-idp admin-set-user-password --user-pool-id $POOL --username an@example.com --password "..." --permanent   # THAY ĐỔI
+
+# Lấy token để gọi API (app client phải bật ALLOW_USER_PASSWORD_AUTH)
+$auth = aws cognito-idp initiate-auth --client-id $CLIENT --auth-flow USER_PASSWORD_AUTH `
+  --auth-parameters USERNAME=an@example.com,PASSWORD="..." | ConvertFrom-Json
+$ID_TOKEN = $auth.AuthenticationResult.IdToken
+</pre>
+
+<h2>Gọi API</h2>
+<pre lang="ps">
+$API = "https://abc123.execute-api.ap-southeast-1.amazonaws.com/dev"
+$h = @{ Authorization = $ID_TOKEN }
+Invoke-RestMethod "$API/tasks" -Headers $h
+Invoke-RestMethod "$API/tasks" -Method Post -Headers $h -ContentType "application/json; charset=utf-8" -Body '{"title":"Thử API"}'
+curl.exe -i "$API/tasks" -H "Authorization: $ID_TOKEN"           # xem cả status và header
+curl.exe -i -X OPTIONS "$API/tasks" -H "Origin: http://localhost:4200" -H "Access-Control-Request-Method: POST" -H "Access-Control-Request-Headers: authorization,content-type"   # thử preflight CORS
+</pre>
+
+<h2>RDS và đường hầm</h2>
+<pre lang="ps">
+aws rds describe-db-instances --query "DBInstances[].[DBInstanceIdentifier,Engine,DBInstanceStatus,Endpoint.Address]" --output table
+aws rds stop-db-instance --db-instance-identifier hoc-lambda-db       # THAY ĐỔI (tiết kiệm tiền khi học)
+aws rds start-db-instance --db-instance-identifier hoc-lambda-db
+
+# Mở đường hầm SSM tới RDS (tunnel-dev.json chứa host, portNumber, localPortNumber)
+$ID = aws ec2 describe-instances --filters "Name=tag:Name,Values=bastion-dev" "Name=instance-state-name,Values=running" `
+  --query "Reservations[0].Instances[0].InstanceId" --output text
+aws ssm start-session --target $ID --document-name AWS-StartPortForwardingSessionToRemoteHost --parameters file://tunnel-dev.json
+
+# Mật khẩu DB vào clipboard
+(aws secretsmanager get-secret-value --secret-id TEN_SECRET --query SecretString --output text | ConvertFrom-Json).password | Set-Clipboard
+</pre>
+<pre lang="ps" file="psql">
+$env:PGSSLMODE = "require"
+psql -h localhost -p 15432 -U postgres -d appdb
+# \dt  \d tasks  \x  \timing  \i file.sql  \q
+</pre>
+<pre lang="sql" file="Sửa dữ liệu bằng tay an toàn">
+BEGIN;
+UPDATE tasks SET status = 'done' WHERE id = 42;
+-- kiểm tra số dòng và kết quả
+SELECT id, status FROM tasks WHERE id = 42;
+COMMIT;   -- hoặc ROLLBACK;
+</pre>
+
+<h2>Mạng (khi gỡ lỗi timeout)</h2>
+<pre lang="ps">
+aws lambda get-function-configuration --function-name TEN_HAM --query VpcConfig
+aws ec2 describe-security-groups --group-ids sg-xxxx --query "SecurityGroups[].IpPermissions"
+aws ec2 describe-vpc-endpoints --query "VpcEndpoints[].[ServiceName,VpcEndpointType,State]" --output table
+aws ec2 describe-nat-gateways --query "NatGateways[].[NatGatewayId,State]"
+Test-NetConnection localhost -Port 15432          # đường hầm đã mở cổng chưa
+</pre>
+
+<h2>SQS</h2>
+<pre lang="ps">
+aws sqs get-queue-attributes --queue-url $Q --attribute-names ApproximateNumberOfMessages ApproximateNumberOfMessagesNotVisible
+aws sqs receive-message --queue-url $DLQ --max-number-of-messages 5 --attribute-names All
+aws sqs start-message-move-task --source-arn $DLQ_ARN --destination-arn $Q_ARN     # THAY ĐỔI: đưa tin từ DLQ về
+</pre>
+
+<h2>Đóng gói thủ công</h2>
+<pre lang="ps">
+pip install -r requirements.txt --platform manylinux2014_aarch64 --platform manylinux_2_28_aarch64 `
+  --implementation cp --python-version 3.13 --only-binary=:all: --upgrade --target build
+Copy-Item -Recurse -Force src\* build\
+python scripts\make_zip.py build function.zip
+python -m zipfile -l function.zip | Select-Object -First 20
+</pre>
+
+<h2>Git hằng ngày</h2>
+<pre lang="ps">
+git switch main; git pull
+git switch -c feature/TICKET-123-ten-ngan
+git add -p                     # chọn từng đoạn thay đổi, tránh commit nhầm file
+git commit -m "Thêm API xuất báo cáo công việc"
+git push -u origin HEAD
+</pre>

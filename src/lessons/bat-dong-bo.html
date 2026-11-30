@@ -1,0 +1,342 @@
+<h2>Khi nào không nên làm ngay trong API</h2>
+<p>API nên trả lời trong vài trăm mili giây. Những việc sau nên chuyển ra chạy nền:</p>
+<ul>
+<li>Lâu hoặc có thể lâu: xuất báo cáo lớn, xử lý ảnh / video, nhập file Excel nghìn dòng.</li>
+<li>Gọi dịch vụ bên ngoài có thể chậm hoặc lỗi: gửi email, SMS, push notification, webhook.</li>
+<li>Không cần kết quả ngay: ghi lịch sử, đồng bộ sang hệ thống khác.</li>
+<li>Chạy theo lịch: nhắc hạn chót mỗi sáng, dọn dữ liệu cũ mỗi đêm.</li>
+</ul>
+<arch w="900" h="250" caption="Mẫu chung: API nhận yêu cầu, ghi DB, đẩy tin nhắn vào hàng đợi, trả 202 ngay. Worker xử lý sau, lỗi nhiều lần thì vào DLQ">
+node ng 60 120 angular "Angular"
+node api 200 120 apigw "API Gateway"
+node fn 340 120 lambda "Lambda API" "trả 202"
+node q 500 120 sqs "SQS" "jobs"
+node wk 660 120 lambda "Lambda worker"
+node db 820 60 rds "RDS" "trạng thái job"
+node dlq 660 220 dlq "DLQ" "lỗi 5 lần"
+node ext 820 180 email "Email / dịch vụ ngoài"
+edge ng api ""
+edge api fn ""
+edge fn q "SendMessage"
+edge q wk "lô 10 tin"
+edge wk db "" route=hv
+edge wk ext "" route=hv
+edge q dlq "" route=vh dash
+</arch>
+
+<h2>SQS + Lambda</h2>
+<p><b>SQS</b> là hàng đợi tin nhắn có quản lý. Lambda <b>tự kéo</b> tin nhắn theo lô (event source mapping), gọi hàm với một lô, xoá tin nhắn khi hàm thành công.</p>
+<pre lang="yaml" file="template.yaml (thêm)">
+  JobsDLQ:
+    Type: AWS::SQS::Queue
+    Properties:
+      MessageRetentionPeriod: 1209600          # giữ 14 ngày để điều tra
+
+  JobsQueue:
+    Type: AWS::SQS::Queue
+    Properties:
+      VisibilityTimeout: 180                   # >= 6 lần timeout của worker
+      RedrivePolicy:
+        deadLetterTargetArn: !GetAtt JobsDLQ.Arn
+        maxReceiveCount: 5                     # lỗi 5 lần thì chuyển sang DLQ
+
+  JobsWorker:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: !Sub tasks-worker-${Stage}
+      CodeUri: src/
+      Handler: worker.handler
+      Timeout: 30
+      ReservedConcurrentExecutions: 5          # bảo vệ database và dịch vụ ngoài
+      Policies:
+        - VPCAccessPolicy: {}
+        - AWSSecretsManagerGetSecretValuePolicy: { SecretArn: !Ref DbSecretArn }
+      Events:
+        Jobs:
+          Type: SQS
+          Properties:
+            Queue: !GetAtt JobsQueue.Arn
+            BatchSize: 10
+            MaximumBatchingWindowInSeconds: 2
+            FunctionResponseTypes: [ReportBatchItemFailures]   # báo lỗi từng tin, không phải cả lô
+
+  # Hàm API cần quyền gửi tin nhắn
+  TasksFunction:
+    Properties:
+      Policies:
+        - SQSSendMessagePolicy: { QueueName: !GetAtt JobsQueue.QueueName }
+      Environment:
+        Variables:
+          JOBS_QUEUE_URL: !Ref JobsQueue
+</pre>
+<h3>Phía API: gửi việc và trả 202</h3>
+<pre lang="py" file="src/routes/reports.py">
+import json
+import os
+import uuid
+
+import boto3
+
+sqs = boto3.client("sqs")
+QUEUE_URL = os.environ["JOBS_QUEUE_URL"]
+
+
+@router.post("/reports")
+def request_report(body: ReportRequest):
+    user = current_user()
+    job_id = str(uuid.uuid4())
+    db.execute(
+        "INSERT INTO jobs (id, owner_id, kind, status, params) VALUES (%s, %s, 'report', 'queued', %s)",
+        (job_id, user.sub, json.dumps(body.model_dump(mode="json"))),
+    )
+    sqs.send_message(QueueUrl=QUEUE_URL, MessageBody=json.dumps({"job_id": job_id, "kind": "report"}))
+    return {"jobId": job_id, "status": "queued"}, 202
+
+
+@router.get("/jobs/<job_id>")
+def job_status(job_id: str):
+    job = db.fetch_one("SELECT id, status, result_url, error FROM jobs WHERE id = %s AND owner_id = %s",
+                       (job_id, current_user().sub))
+    if not job:
+        raise NotFoundError("Không có job")
+    return job
+</pre>
+<p>Angular nhận <code>202</code> với <code>jobId</code>, hiển thị "đang xử lý", hỏi lại <code>GET /jobs/{id}</code> mỗi vài giây tới khi <code>status</code> là <code>done</code> hoặc <code>failed</code>.</p>
+<aside class="warn"><p>Hàm API trong VPC gọi SQS cần NAT Gateway hoặc VPC endpoint <code>com.amazonaws.ap-southeast-1.sqs</code>, nếu không sẽ treo tới timeout (bài {{n:vpc-rds}}).</p></aside>
+
+<h3>Phía worker: xử lý từng tin, báo lỗi từng phần</h3>
+<p>Nếu một lô 10 tin có 1 tin lỗi mà hàm ném exception, <b>cả 10 tin</b> được giao lại, 9 tin đã xong bị làm lại. Powertools Batch giải quyết: chỉ báo lại những tin lỗi.</p>
+<pre lang="py" file="src/worker.py">
+import json
+
+from aws_lambda_powertools import Logger
+from aws_lambda_powertools.utilities.batch import BatchProcessor, EventType, process_partial_response
+from aws_lambda_powertools.utilities.data_classes.sqs_event import SQSRecord
+
+import db
+from services import reports
+
+logger = Logger()
+processor = BatchProcessor(event_type=EventType.SQS)
+
+
+def record_handler(record: SQSRecord):
+    msg = json.loads(record.body)
+    job_id = msg["job_id"]
+    # Idempotent: tin nhắn có thể được giao hơn một lần. Chỉ nhận job chưa xong
+    # ('queued', hoặc 'running' khi lần trước bị ngắt giữa chừng). Job 'done' / 'failed' thì bỏ qua
+    claimed = db.fetch_one(
+        "UPDATE jobs SET status = 'running', started_at = now() "
+        "WHERE id = %s AND status IN ('queued', 'running') RETURNING id, params",
+        (job_id,),
+    )
+    if not claimed:
+        logger.info("Job %s đã xử lý xong trước đó, bỏ qua", job_id)
+        return
+    try:
+        url = reports.build(job_id, claimed["params"])
+        db.execute("UPDATE jobs SET status = 'done', result_url = %s, finished_at = now() WHERE id = %s", (url, job_id))
+    except reports.BadInput as e:
+        # Lỗi do dữ liệu: thử lại cũng vô ích, đánh dấu thất bại và KHÔNG ném lại
+        db.execute("UPDATE jobs SET status = 'failed', error = %s WHERE id = %s", (str(e), job_id))
+    # Lỗi khác (mạng, DB tạm thời): để exception bay ra, tin nhắn sẽ được giao lại
+
+
+@logger.inject_lambda_context
+def handler(event, context):
+    return process_partial_response(event=event, record_handler=record_handler, processor=processor, context=context)
+</pre>
+<table>
+<tr><th>Cấu hình</th><th>Vì sao</th></tr>
+<tr><td><code>VisibilityTimeout</code> ≥ 6 × timeout hàm</td><td>Trong lúc hàm xử lý, tin nhắn bị ẩn. Ẩn quá ngắn thì tin hiện lại và bị xử lý song song lần nữa</td></tr>
+<tr><td><code>maxReceiveCount</code> + DLQ</td><td>Tin nhắn "độc" (luôn lỗi) không bị thử lại vô hạn, không chặn hàng đợi, giữ lại để điều tra</td></tr>
+<tr><td><code>ReportBatchItemFailures</code></td><td>Chỉ thử lại tin lỗi</td></tr>
+<tr><td><code>ReservedConcurrentExecutions</code> / <code>MaximumConcurrency</code></td><td>Giới hạn số worker song song, bảo vệ database và dịch vụ ngoài</td></tr>
+</table>
+<h3>Xử lý tin nhắn trong DLQ</h3>
+<pre lang="ps">
+aws sqs get-queue-attributes --queue-url $DLQ_URL --attribute-names ApproximateNumberOfMessages
+aws sqs receive-message --queue-url $DLQ_URL --max-number-of-messages 5 --attribute-names All
+# Sau khi sửa lỗi: chuyển tin từ DLQ về hàng đợi chính (DLQ redrive)
+aws sqs start-message-move-task --source-arn $DLQ_ARN --destination-arn $QUEUE_ARN
+</pre>
+<p>Đặt alarm khi DLQ có tin nhắn (<code>ApproximateNumberOfMessagesVisible</code> &gt; 0) và khi hàng đợi chính bị ứ (<code>ApproximateAgeOfOldestMessage</code> lớn).</p>
+
+<h2>Việc chạy theo lịch: EventBridge Scheduler</h2>
+<pre lang="yaml" file="template.yaml (thêm)">
+  DueReminderFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: src/
+      Handler: reminders.handler
+      Timeout: 120
+      Policies:
+        - VPCAccessPolicy: {}
+        - AWSSecretsManagerGetSecretValuePolicy: { SecretArn: !Ref DbSecretArn }
+        - SQSSendMessagePolicy: { QueueName: !GetAtt JobsQueue.QueueName }
+      Events:
+        Morning:
+          Type: ScheduleV2
+          Properties:
+            ScheduleExpression: "cron(0 8 * * ? *)"          # 8 giờ sáng mỗi ngày
+            ScheduleExpressionTimezone: Asia/Ho_Chi_Minh      # theo giờ Việt Nam, không phải UTC
+            State: !If [IsProd, ENABLED, DISABLED]
+</pre>
+<pre lang="py" file="src/reminders.py">
+import json
+import os
+
+import boto3
+
+import db
+
+sqs = boto3.client("sqs")
+
+
+def handler(event, context):
+    rows = db.fetch_all(
+        """SELECT id, owner_id, title FROM tasks
+           WHERE status <> 'done' AND due_date = (now() AT TIME ZONE 'Asia/Ho_Chi_Minh')::date + 1
+             AND reminder_sent_at IS NULL
+           LIMIT 1000"""
+    )
+    # Không gửi email ở đây: đẩy vào hàng đợi, worker gửi từng cái, lỗi thì thử lại riêng
+    for i in range(0, len(rows), 10):
+        batch = rows[i:i + 10]
+        sqs.send_message_batch(
+            QueueUrl=os.environ["JOBS_QUEUE_URL"],
+            Entries=[{"Id": str(r["id"]), "MessageBody": json.dumps({"kind": "remind", "task_id": r["id"]})} for r in batch],
+        )
+    return {"queued": len(rows)}
+</pre>
+<aside class="tip"><p>Biểu thức cron của AWS có 6 trường (phút giờ ngày tháng thứ năm) và phải dùng <code>?</code> cho một trong hai trường ngày-trong-tháng / thứ. <code>rate(15 minutes)</code> cho việc lặp đều. Scheduler nhận múi giờ, còn kiểu "Schedule" cũ của EventBridge rules chỉ chạy theo UTC.</p></aside>
+
+<h2>Upload file: presigned URL thẳng lên S3</h2>
+<p>Không upload file qua API Gateway + Lambda (giới hạn 6 MB, tốn tiền, chậm). Lambda chỉ cấp một <b>URL có chữ ký</b>, Angular PUT file thẳng lên S3.</p>
+<fig type="seq" caption="Upload trực tiếp lên S3">
+actors: [fe] Angular, [go] Lambda API, [db] S3
+Angular -> Lambda API: POST /uploads {fileName, contentType, size}
+note Lambda API: kiểm quyền, kiểu file, kích thước, tạo key
+Lambda API --> Angular: uploadUrl (hạn 5 phút), key
+Angular -> S3: PUT uploadUrl + nội dung file
+S3 --> Angular: 200
+Angular -> Lambda API: POST /tasks/42/attachments {key}
+</fig>
+<pre lang="py" file="src/services/upload.py">
+import os
+import re
+import uuid
+
+import boto3
+from botocore.config import Config
+
+s3 = boto3.client("s3", config=Config(signature_version="s3v4", s3={"addressing_style": "virtual"}))
+BUCKET = os.environ.get("UPLOAD_BUCKET", "")
+ALLOWED = {"image/png": "png", "image/jpeg": "jpg", "application/pdf": "pdf",
+           "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": "xlsx"}
+MAX_BYTES = 20 * 1024 * 1024
+
+
+def presign_put(bucket: str, key: str, content_type: str, expires: int = 300) -> str:
+    return s3.generate_presigned_url(
+        "put_object",
+        Params={"Bucket": bucket, "Key": key, "ContentType": content_type},
+        ExpiresIn=expires,
+    )
+
+
+def create_upload(user_sub: str, file_name: str, content_type: str, size: int) -> dict:
+    if content_type not in ALLOWED:
+        raise ValueError("Loại file không được phép")
+    if size > MAX_BYTES:
+        raise ValueError("File quá 20 MB")
+    safe = re.sub(r"[^A-Za-z0-9._-]", "_", file_name)[:80]
+    key = f"incoming/{user_sub}/{uuid.uuid4()}/{safe}"          # key do server quyết định, không tin tên từ client
+    return {"key": key, "uploadUrl": presign_put(BUCKET, key, content_type)}
+</pre>
+<pre lang="ts" file="Angular: upload bằng URL đã ký">
+async upload(file: File) {
+  const { uploadUrl, key } = await firstValueFrom(
+    this.http.post<{ uploadUrl: string; key: string }>(`${api}/uploads`, { fileName: file.name, contentType: file.type, size: file.size }),
+  );
+  // Không gắn Authorization: URL đã chứa chữ ký. Content-Type phải khớp lúc ký
+  await fetch(uploadUrl, { method: 'PUT', body: file, headers: { 'Content-Type': file.type } });
+  return key;
+}
+</pre>
+<p>Bucket cần cấu hình <b>CORS</b> cho phép <code>PUT</code> từ domain Angular, bật <b>Block Public Access</b>, và lifecycle rule xoá file trong <code>incoming/</code> sau vài ngày nếu không được xác nhận. Tải file về cũng dùng cách tương tự với <code>get_object</code>.</p>
+
+<h3>Xử lý file sau khi upload</h3>
+<pre lang="yaml" file="template.yaml (thêm)">
+  ProcessUpload:
+    Type: AWS::Serverless::Function
+    Properties:
+      Handler: on_upload.handler
+      CodeUri: src/
+      Policies:
+        - S3ReadPolicy: { BucketName: !Ref UploadBucketName }
+        - S3CrudPolicy: { BucketName: !Ref ProcessedBucketName }   # ghi sang bucket KHÁC, tránh vòng lặp
+      Events:
+        NewFile:
+          Type: S3
+          Properties:
+            Bucket: !Ref UploadBucket
+            Events: s3:ObjectCreated:*
+            Filter: { S3Key: { Rules: [{ Name: prefix, Value: incoming/ }] } }
+</pre>
+<pre lang="py" file="src/on_upload.py">
+from urllib.parse import unquote_plus
+
+
+def handler(event, context):
+    for rec in event["Records"]:
+        bucket = rec["s3"]["bucket"]["name"]
+        key = unquote_plus(rec["s3"]["object"]["key"])     # key trong event được mã hoá URL (dấu cách thành +)
+        size = rec["s3"]["object"]["size"]
+        # kiểm tra lại kiểu file thật (đọc vài byte đầu), tạo ảnh thu nhỏ, quét virus, nhập dữ liệu Excel...
+</pre>
+
+<h2>Step Functions: quy trình nhiều bước</h2>
+<p>Khi một việc gồm nhiều bước có rẽ nhánh, chờ đợi, thử lại khác nhau (duyệt đơn: kiểm tra, chờ người duyệt tối đa 3 ngày, gửi thông báo, cập nhật hệ thống khác), đừng nhồi vào một hàm hay chuỗi hàng đợi. <b>Step Functions</b> mô tả quy trình thành máy trạng thái, mỗi bước là một Lambda hoặc lời gọi dịch vụ AWS, có giao diện xem từng lần chạy đang ở bước nào và lỗi ở đâu. Với phần lớn dự án CRUD, SQS + Lambda là đủ.</p>
+
+<quiz q="Worker nhận lô 10 tin nhắn, tin thứ 7 lỗi và hàm ném exception (không dùng ReportBatchItemFailures). Chuyện gì xảy ra?">
+- Chỉ tin thứ 7 được giao lại
++ Cả 10 tin được giao lại, 9 tin đã xử lý sẽ bị xử lý lần nữa
+- Tin thứ 7 vào DLQ ngay
+- 9 tin thành công bị xoá, tin 7 mất
+? Không báo lỗi từng phần thì Lambda coi cả lô thất bại. Vì vậy worker phải idempotent và nên dùng partial batch response.
+</quiz>
+<quiz q="Hàm xử lý ảnh nhận sự kiện S3 từ bucket A và ghi ảnh thu nhỏ vào cùng bucket A, cùng prefix. Rủi ro?">
++ Vòng lặp vô hạn: ảnh mới lại kích hoạt hàm, hoá đơn tăng vọt
+- Không có rủi ro
+- S3 từ chối ghi
+- Ảnh bị mất
+? Ghi sang bucket khác hoặc prefix không có trigger.
+</quiz>
+
+<details class="ex"><summary>Xuất báo cáo Excel chạy nền</summary>
+<p>Xây luồng: <code>POST /reports</code> trả 202, worker truy vấn công việc của người dùng, tạo file Excel bằng <code>openpyxl</code>, upload lên S3, cập nhật job với presigned URL tải về (hạn 1 giờ). Angular hỏi trạng thái mỗi 2 giây, xong thì hiện nút tải. Thử cho worker lỗi giả 3 lần liên tiếp với một job để xem tin nhắn vào DLQ.</p>
+<details class="sol"><summary>Gợi ý phần tạo file</summary>
+<pre lang="py">
+import io
+
+import boto3
+
+
+def build(job_id: str, params: dict) -> str:
+    from openpyxl import Workbook          # import trong hàm: không làm chậm cold start của API
+    rows = db.fetch_all("SELECT id, title, status, due_date FROM tasks WHERE owner_id = %s ORDER BY id", (params["owner"],))
+    wb = Workbook()
+    ws = wb.active
+    ws.append(["ID", "Tiêu đề", "Trạng thái", "Hạn"])
+    for r in rows:
+        ws.append([r["id"], r["title"], r["status"], r["due_date"]])
+    buf = io.BytesIO()
+    wb.save(buf)
+    key = f"reports/{job_id}.xlsx"
+    s3.put_object(Bucket=REPORT_BUCKET, Key=key, Body=buf.getvalue(),
+                  ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+    return s3.generate_presigned_url("get_object", Params={"Bucket": REPORT_BUCKET, "Key": key}, ExpiresIn=3600)
+</pre>
+</details>
+</details>

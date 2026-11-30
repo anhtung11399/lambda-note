@@ -276,7 +276,7 @@ MIGRATIONS = <span class="b">sorted</span>((pathlib.<span class="f">Path</span>(
 <div class="code"><div class="code-h"><span>PowerShell (Windows)</span><button class="copy" type="button">Sao chép</button></div><pre><code>pytest -m db                 <span class="c"># chỉ test cần database</span>
 pytest -m <span class="s">&quot;not db&quot;</span>           <span class="c"># bỏ qua (khi không có Docker)</span>
 <span class="k">docker</span> rm -f pg-test         <span class="c"># dọn dẹp</span></code></pre></div>
-<aside class="tip"><p>Mẹo rollback sau mỗi test giữ cho bộ test nhanh. Nó không dùng được nếu code bên trong tự <code>commit</code> hoặc dùng <code>autocommit=True</code> theo cách khác; khi đó, xoá dữ liệu bằng <code>TRUNCATE ... RESTART IDENTITY CASCADE</code> trong fixture.</p></aside>
+<aside class="tip"><p>Mẹo rollback sau mỗi test giữ cho bộ test nhanh. Nó không dùng được nếu code bên trong tự <code>commit</code> hoặc dùng <code>autocommit=True</code> theo cách khác. Khi đó, xoá dữ liệu bằng <code>TRUNCATE ... RESTART IDENTITY CASCADE</code> trong fixture.</p></aside>
 
 <h2 id="gia-lap-aws-bang-moto"><a href="#gia-lap-aws-bang-moto" class="anchor" aria-hidden="true">#</a>Giả lập AWS bằng moto</h2>
 <div class="code"><div class="code-h"><span>tests/test_secrets.py</span><button class="copy" type="button">Sao chép</button></div><pre><code><span class="k">import</span> json

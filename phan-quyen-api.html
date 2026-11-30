@@ -67,7 +67,7 @@ x-amzn-ErrorType: UnauthorizedException
 
 <span class="t-ps">PS C:\code&gt; </span><span class="t-c">curl.exe -s &quot;$API/tasks&quot; -H &quot;Authorization: $ID_TOKEN&quot;</span>
 {&quot;items&quot;: [{&quot;id&quot;: 1, &quot;title&quot;: &quot;Học Cognito&quot;, &quot;status&quot;: &quot;todo&quot;}]}</pre></div>
-<aside class="tip"><p>REST API Cognito authorizer nhận token <b>có hoặc không có</b> tiền tố <code>Bearer </code> tuỳ cấu hình; nhiều dự án Amplify gửi token trần. Nếu FE gửi <code>Bearer eyJ...</code> mà bị 401, thử gửi không có tiền tố. JWT authorizer của HTTP API nhận <code>Bearer &lt;token&gt;</code>.</p></aside>
+<aside class="tip"><p>REST API Cognito authorizer nhận token <b>có hoặc không có</b> tiền tố <code>Bearer </code> tuỳ cấu hình. Nhiều dự án Amplify gửi token trần. Nếu FE gửi <code>Bearer eyJ...</code> mà bị 401, thử gửi không có tiền tố. JWT authorizer của HTTP API nhận <code>Bearer &lt;token&gt;</code>.</p></aside>
 
 <h2 id="doc-user-hien-tai-trong-moi-truong-hop"><a href="#doc-user-hien-tai-trong-moi-truong-hop" class="anchor" aria-hidden="true">#</a>Đọc user hiện tại trong mọi trường hợp</h2>
 <p>Viết một hàm duy nhất, đặt ở <code>core/auth.py</code>, mọi route gọi nó:</p>

@@ -1,0 +1,529 @@
+<h2>Đề bài</h2>
+<p>Xây hệ thống <b>Quản lý công việc</b> cho các nhóm nhỏ, cùng kiến trúc với dự án của bạn: Angular, Cognito, API Gateway, Lambda Python, RDS PostgreSQL. Làm xong, bạn có một mẫu hoàn chỉnh để đối chiếu với dự án công ty và một sản phẩm để đưa vào CV.</p>
+<table>
+<tr><th>Tính năng</th><th>Chi tiết</th></tr>
+<tr><td>Tài khoản</td><td>Đăng ký bằng email, xác nhận, đăng nhập, quên mật khẩu (Cognito). Người dùng mới tự có dòng trong bảng <code>users</code></td></tr>
+<tr><td>Dự án</td><td>Tạo dự án, mời thành viên bằng email với vai trò owner / editor / viewer</td></tr>
+<tr><td>Công việc</td><td>CRUD công việc trong dự án, trạng thái todo / doing / done, hạn chót, người phụ trách, lọc và phân trang</td></tr>
+<tr><td>Đính kèm</td><td>Upload file lên S3 bằng presigned URL</td></tr>
+<tr><td>Chạy nền</td><td>8 giờ sáng gửi nhắc việc sắp tới hạn (qua SQS)</td></tr>
+<tr><td>Quản trị</td><td>Nhóm <code>admin</code> xem thống kê toàn hệ thống</td></tr>
+<tr><td>Vận hành</td><td>Hai môi trường dev / prod, CI/CD bằng GitHub Actions, alarm, log JSON, migration tự động</td></tr>
+</table>
+
+<h2>Cấu trúc repo</h2>
+<pre lang="text" file="quan-ly-cong-viec/">
+quan-ly-cong-viec/
+├── infra/
+│   └── infra.yaml               # VPC, RDS, Cognito, bastion: ít thay đổi, deploy riêng
+├── api/
+│   ├── template.yaml            # SAM: API, các hàm, hàng đợi, lịch
+│   ├── samconfig.toml
+│   ├── src/
+│   │   ├── app.py               # API (Powertools resolver)
+│   │   ├── worker.py            # xử lý SQS
+│   │   ├── reminders.py         # chạy theo lịch
+│   │   ├── triggers/post_confirmation.py
+│   │   ├── core/ (auth.py, errors.py, db.py, jsonx.py)
+│   │   ├── routes/ (tasks.py, projects.py, me.py, uploads.py, admin.py)
+│   │   ├── services/ repositories/ schemas/
+│   │   └── requirements.txt
+│   ├── migrate/ (app.py, migrate.py)
+│   ├── migrations/ (001_init.sql, 002_..., ...)
+│   ├── tests/
+│   └── scripts/ (tunnel.ps1, token.ps1, invoke_local.py, seed.py)
+├── web/                          # Angular
+└── .github/workflows/ (api.yml)
+</pre>
+<p>Tách <b>hạ tầng nền</b> (VPC, RDS, Cognito) khỏi <b>ứng dụng</b> (API, hàm): hạ tầng hiếm khi đổi và đổi sai thì rất đắt (xoá nhầm database), ứng dụng deploy nhiều lần mỗi ngày. Stack ứng dụng đọc thông tin hạ tầng qua <b>export</b> của CloudFormation.</p>
+
+<h2>Bước 1: hạ tầng nền</h2>
+<p>Bản học tập này tiết kiệm chi phí: không NAT Gateway, Lambda và RDS ở private subnet, bastion ở public subnet có IP công khai nhưng <b>không mở inbound</b> nào (vào bằng SSM), một VPC endpoint cho Secrets Manager. Production nên đặt bastion trong private subnet kèm endpoint SSM, RDS Multi-AZ, bật deletion protection.</p>
+<pre lang="yaml" file="infra/infra.yaml">
+AWSTemplateFormatVersion: "2010-09-09"
+Description: Hạ tầng nền - VPC, RDS PostgreSQL, Cognito, bastion SSM
+
+Parameters:
+  Stage: { Type: String, AllowedValues: [dev, prod] }
+  BastionAmi:
+    Type: AWS::SSM::Parameter::Value<AWS::EC2::Image::Id>
+    Default: /aws/service/ami-amazon-linux-latest/al2023-ami-kernel-default-arm64
+
+Resources:
+  Vpc:
+    Type: AWS::EC2::VPC
+    Properties: { CidrBlock: 10.20.0.0/16, EnableDnsHostnames: true, EnableDnsSupport: true,
+                  Tags: [{ Key: Name, Value: !Sub qlcv-${Stage} }] }
+  Igw: { Type: AWS::EC2::InternetGateway }
+  IgwAttach: { Type: AWS::EC2::VPCGatewayAttachment, Properties: { VpcId: !Ref Vpc, InternetGatewayId: !Ref Igw } }
+
+  PublicSubnet:
+    Type: AWS::EC2::Subnet
+    Properties: { VpcId: !Ref Vpc, CidrBlock: 10.20.0.0/24, MapPublicIpOnLaunch: true,
+                  AvailabilityZone: !Select [0, !GetAZs ""] }
+  PrivateSubnetA:
+    Type: AWS::EC2::Subnet
+    Properties: { VpcId: !Ref Vpc, CidrBlock: 10.20.10.0/24, AvailabilityZone: !Select [0, !GetAZs ""] }
+  PrivateSubnetB:
+    Type: AWS::EC2::Subnet
+    Properties: { VpcId: !Ref Vpc, CidrBlock: 10.20.11.0/24, AvailabilityZone: !Select [1, !GetAZs ""] }
+
+  PublicRt: { Type: AWS::EC2::RouteTable, Properties: { VpcId: !Ref Vpc } }
+  PublicDefault:
+    Type: AWS::EC2::Route
+    DependsOn: IgwAttach
+    Properties: { RouteTableId: !Ref PublicRt, DestinationCidrBlock: 0.0.0.0/0, GatewayId: !Ref Igw }
+  PublicAssoc: { Type: AWS::EC2::SubnetRouteTableAssociation, Properties: { SubnetId: !Ref PublicSubnet, RouteTableId: !Ref PublicRt } }
+  PrivateRt: { Type: AWS::EC2::RouteTable, Properties: { VpcId: !Ref Vpc } }
+  PrivateAssocA: { Type: AWS::EC2::SubnetRouteTableAssociation, Properties: { SubnetId: !Ref PrivateSubnetA, RouteTableId: !Ref PrivateRt } }
+  PrivateAssocB: { Type: AWS::EC2::SubnetRouteTableAssociation, Properties: { SubnetId: !Ref PrivateSubnetB, RouteTableId: !Ref PrivateRt } }
+
+  S3Endpoint:                                  # miễn phí: Lambda trong VPC gọi được S3
+    Type: AWS::EC2::VPCEndpoint
+    Properties: { VpcId: !Ref Vpc, ServiceName: !Sub "com.amazonaws.${AWS::Region}.s3",
+                  VpcEndpointType: Gateway, RouteTableIds: [!Ref PrivateRt] }
+
+  LambdaSg:
+    Type: AWS::EC2::SecurityGroup
+    Properties: { VpcId: !Ref Vpc, GroupDescription: Lambda functions }
+  BastionSg:
+    Type: AWS::EC2::SecurityGroup
+    Properties: { VpcId: !Ref Vpc, GroupDescription: SSM bastion, no inbound }
+  DbSg:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      VpcId: !Ref Vpc
+      GroupDescription: RDS
+      SecurityGroupIngress:
+        - { IpProtocol: tcp, FromPort: 5432, ToPort: 5432, SourceSecurityGroupId: !Ref LambdaSg }
+        - { IpProtocol: tcp, FromPort: 5432, ToPort: 5432, SourceSecurityGroupId: !Ref BastionSg }
+  EndpointSg:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      VpcId: !Ref Vpc
+      GroupDescription: Interface endpoints
+      SecurityGroupIngress:
+        - { IpProtocol: tcp, FromPort: 443, ToPort: 443, SourceSecurityGroupId: !Ref LambdaSg }
+
+  SecretsEndpoint:
+    Type: AWS::EC2::VPCEndpoint
+    Properties:
+      VpcId: !Ref Vpc
+      ServiceName: !Sub "com.amazonaws.${AWS::Region}.secretsmanager"
+      VpcEndpointType: Interface
+      PrivateDnsEnabled: true
+      SubnetIds: [!Ref PrivateSubnetA]          # một AZ cho bản học tập, production dùng hai
+      SecurityGroupIds: [!Ref EndpointSg]
+
+  DbSubnets:
+    Type: AWS::RDS::DBSubnetGroup
+    Properties: { DBSubnetGroupDescription: private, SubnetIds: [!Ref PrivateSubnetA, !Ref PrivateSubnetB] }
+  Db:
+    Type: AWS::RDS::DBInstance
+    DeletionPolicy: Snapshot                   # xoá stack vẫn giữ lại snapshot
+    UpdateReplacePolicy: Snapshot
+    Properties:
+      DBInstanceIdentifier: !Sub qlcv-${Stage}
+      Engine: postgres
+      DBInstanceClass: db.t4g.micro
+      AllocatedStorage: "20"
+      StorageType: gp3
+      StorageEncrypted: true
+      DBName: appdb
+      MasterUsername: postgres
+      ManageMasterUserPassword: true           # mật khẩu do RDS tạo và cất trong Secrets Manager
+      DBSubnetGroupName: !Ref DbSubnets
+      VPCSecurityGroups: [!Ref DbSg]
+      PubliclyAccessible: false
+      MultiAZ: !If [IsProd, true, false]
+      BackupRetentionPeriod: !If [IsProd, 7, 1]
+      DeletionProtection: !If [IsProd, true, false]
+
+  BastionRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Statement: [{ Effect: Allow, Principal: { Service: ec2.amazonaws.com }, Action: sts:AssumeRole }]
+      ManagedPolicyArns: [arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore]
+  BastionProfile: { Type: AWS::IAM::InstanceProfile, Properties: { Roles: [!Ref BastionRole] } }
+  Bastion:
+    Type: AWS::EC2::Instance
+    Properties:
+      ImageId: !Ref BastionAmi
+      InstanceType: t4g.nano
+      SubnetId: !Ref PublicSubnet
+      SecurityGroupIds: [!Ref BastionSg]
+      IamInstanceProfile: !Ref BastionProfile
+      Tags: [{ Key: Name, Value: !Sub bastion-${Stage} }]
+
+  UserPool:
+    Type: AWS::Cognito::UserPool
+    Properties:
+      UserPoolName: !Sub qlcv-${Stage}
+      UsernameAttributes: [email]
+      AutoVerifiedAttributes: [email]
+      Policies: { PasswordPolicy: { MinimumLength: 10, RequireNumbers: true, RequireUppercase: true, RequireLowercase: true, RequireSymbols: false } }
+      AccountRecoverySetting: { RecoveryMechanisms: [{ Name: verified_email, Priority: 1 }] }
+  WebClient:
+    Type: AWS::Cognito::UserPoolClient
+    Properties:
+      UserPoolId: !Ref UserPool
+      ClientName: web
+      GenerateSecret: false
+      ExplicitAuthFlows: [ALLOW_USER_SRP_AUTH, ALLOW_REFRESH_TOKEN_AUTH, ALLOW_USER_PASSWORD_AUTH]
+      PreventUserExistenceErrors: ENABLED
+  AdminGroup: { Type: AWS::Cognito::UserPoolGroup, Properties: { UserPoolId: !Ref UserPool, GroupName: admin } }
+
+Conditions:
+  IsProd: !Equals [!Ref Stage, prod]
+
+Outputs:
+  PrivateSubnets: { Value: !Join [",", [!Ref PrivateSubnetA, !Ref PrivateSubnetB]], Export: { Name: !Sub qlcv-${Stage}-private-subnets } }
+  LambdaSg:       { Value: !Ref LambdaSg, Export: { Name: !Sub qlcv-${Stage}-lambda-sg } }
+  DbHost:         { Value: !GetAtt Db.Endpoint.Address, Export: { Name: !Sub qlcv-${Stage}-db-host } }
+  DbSecretArn:    { Value: !GetAtt Db.MasterUserSecret.SecretArn, Export: { Name: !Sub qlcv-${Stage}-db-secret } }
+  UserPoolId:     { Value: !Ref UserPool, Export: { Name: !Sub qlcv-${Stage}-user-pool-id } }
+  UserPoolArn:    { Value: !GetAtt UserPool.Arn, Export: { Name: !Sub qlcv-${Stage}-user-pool-arn } }
+  WebClientId:    { Value: !Ref WebClient, Export: { Name: !Sub qlcv-${Stage}-web-client-id } }
+</pre>
+<pre lang="ps">
+$env:AWS_PROFILE = "ca-nhan"
+aws cloudformation deploy --stack-name qlcv-infra-dev --template-file infra/infra.yaml `
+  --parameter-overrides Stage=dev --capabilities CAPABILITY_IAM
+aws cloudformation describe-stacks --stack-name qlcv-infra-dev --query "Stacks[0].Outputs" --output table
+</pre>
+<p>Chờ khoảng 10 đến 15 phút (RDS lâu nhất). Ghi lại các output.</p>
+<aside class="warn"><p>Stack này tốn khoảng 25 đến 35 USD mỗi tháng nếu để chạy liên tục (RDS, endpoint, bastion). Học xong một buổi thì stop RDS và bastion, xong dự án thì xoá stack (bước cuối bài).</p></aside>
+
+<h2>Bước 2: database</h2>
+<pre lang="sql" file="api/migrations/001_init.sql">
+CREATE TABLE users (
+    id           UUID PRIMARY KEY,                 -- sub của Cognito
+    email        TEXT NOT NULL,
+    display_name TEXT,
+    created_at   TIMESTAMPTZ NOT NULL DEFAULT now(),
+    last_seen_at TIMESTAMPTZ
+);
+CREATE UNIQUE INDEX users_email_idx ON users (lower(email));
+
+CREATE TABLE projects (
+    id         BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    name       TEXT NOT NULL CHECK (length(name) BETWEEN 1 AND 100),
+    created_by UUID NOT NULL REFERENCES users(id),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE TABLE project_members (
+    project_id BIGINT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+    user_id    UUID   NOT NULL REFERENCES users(id),
+    role       TEXT   NOT NULL CHECK (role IN ('owner', 'editor', 'viewer')),
+    PRIMARY KEY (project_id, user_id)
+);
+CREATE INDEX project_members_user_idx ON project_members (user_id);
+
+CREATE TABLE tasks (
+    id               BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    project_id       BIGINT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+    title            TEXT NOT NULL CHECK (length(title) BETWEEN 1 AND 200),
+    description      TEXT,
+    status           TEXT NOT NULL DEFAULT 'todo' CHECK (status IN ('todo', 'doing', 'done')),
+    assignee_id      UUID REFERENCES users(id),
+    due_date         DATE,
+    reminder_sent_at TIMESTAMPTZ,
+    created_by       UUID NOT NULL REFERENCES users(id),
+    created_at       TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at       TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX tasks_project_created_idx ON tasks (project_id, created_at DESC, id DESC);
+CREATE INDEX tasks_assignee_idx ON tasks (assignee_id) WHERE status <> 'done';
+CREATE INDEX tasks_due_reminder_idx ON tasks (due_date) WHERE status <> 'done' AND reminder_sent_at IS NULL;
+
+CREATE TABLE attachments (
+    id         BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    task_id    BIGINT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+    s3_key     TEXT NOT NULL,
+    file_name  TEXT NOT NULL,
+    size_bytes BIGINT NOT NULL,
+    created_by UUID NOT NULL REFERENCES users(id),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+</pre>
+<p>Hàm <code>migrate</code> (bài {{n:migration-du-lieu}}) sẽ chạy file này sau lần deploy đầu.</p>
+
+<h2>Bước 3: code API</h2>
+<p>Ghép các mảnh đã viết ở những bài trước:</p>
+<table>
+<tr><th>File</th><th>Lấy từ bài</th></tr>
+<tr><td><code>core/db.py</code> (kết nối lười, thử lại một lần)</td><td>{{n:python-postgres}}</td></tr>
+<tr><td><code>core/jsonx.py</code> (Decimal, datetime, UUID sang JSON)</td><td>{{n:python-backend}}</td></tr>
+<tr><td><code>core/errors.py</code>, <code>core/auth.py</code> (<code>user_from_event</code>, nhóm)</td><td>{{n:to-chuc-code}}, {{n:phan-quyen-api}}</td></tr>
+<tr><td><code>services/access.py</code> (<code>require_project_role</code>)</td><td>{{n:phan-quyen-api}}</td></tr>
+<tr><td><code>services/upload.py</code>, <code>worker.py</code>, <code>reminders.py</code></td><td>{{n:bat-dong-bo}}</td></tr>
+<tr><td><code>triggers/post_confirmation.py</code></td><td>{{n:cognito}}</td></tr>
+</table>
+<p>Phần mới là <code>app.py</code> ghép mọi router với Powertools và route công việc theo dự án:</p>
+<pre lang="py" file="api/src/app.py">
+import os
+
+from aws_lambda_powertools import Logger, Metrics, Tracer
+from aws_lambda_powertools.event_handler import APIGatewayRestResolver, CORSConfig, Response, content_types
+from aws_lambda_powertools.logging import correlation_paths
+
+from core.errors import AppError
+from routes import admin, me, projects, tasks, uploads
+
+logger = Logger()
+tracer = Tracer()
+metrics = Metrics()
+
+app = APIGatewayRestResolver(
+    cors=CORSConfig(allow_origin=os.environ["ALLOW_ORIGIN"], allow_headers=["Authorization"], max_age=600),
+    enable_validation=True,
+)
+app.include_router(me.router, prefix="/me")
+app.include_router(projects.router, prefix="/projects")
+app.include_router(tasks.router, prefix="/projects")      # /projects/<pid>/tasks...
+app.include_router(uploads.router, prefix="/uploads")
+app.include_router(admin.router, prefix="/admin")
+
+
+@app.exception_handler(AppError)
+def on_app_error(ex: AppError):
+    rid = app.current_event.request_context.request_id
+    body = {"error": {"code": ex.code, "message": ex.message, "requestId": rid}}
+    if ex.details:
+        body["error"]["details"] = ex.details
+    return Response(ex.status, content_types.APPLICATION_JSON, body)
+
+
+@app.exception_handler(Exception)
+def on_unexpected(ex: Exception):
+    logger.exception("Lỗi không mong đợi")
+    rid = app.current_event.request_context.request_id
+    return Response(500, content_types.APPLICATION_JSON,
+                    {"error": {"code": "INTERNAL", "message": "Lỗi hệ thống, vui lòng thử lại", "requestId": rid}})
+
+
+@logger.inject_lambda_context(correlation_id_path=correlation_paths.API_GATEWAY_REST, clear_state=True)
+@tracer.capture_lambda_handler
+@metrics.log_metrics(capture_cold_start_metric=True)
+def handler(event, context):
+    return app.resolve(event, context)
+</pre>
+<pre lang="py" file="api/src/routes/tasks.py">
+from typing import Annotated
+
+from aws_lambda_powertools.event_handler.api_gateway import Router
+from aws_lambda_powertools.event_handler.openapi.params import Query
+
+from core import db
+from core.auth import current_user
+from core.errors import NotFound
+from schemas.task import Status, TaskCreate, TaskUpdate
+from services.access import require_project_role
+
+router = Router()
+COLS = "id, project_id, title, description, status, assignee_id, due_date, created_at, updated_at"
+
+
+@router.get("/<project_id>/tasks")
+def list_tasks(project_id: int,
+               status: Annotated[Status | None, Query()] = None,
+               limit: Annotated[int, Query(ge=1, le=100)] = 20,
+               offset: Annotated[int, Query(ge=0)] = 0):
+    require_project_role(current_user(), project_id, "viewer")
+    rows = db.fetch_all(
+        f"""SELECT {COLS} FROM tasks WHERE project_id = %(p)s AND (%(s)s::text IS NULL OR status = %(s)s)
+            ORDER BY created_at DESC, id DESC LIMIT %(l)s OFFSET %(o)s""",
+        {"p": project_id, "s": status, "l": limit, "o": offset},
+    )
+    return {"items": rows, "limit": limit, "offset": offset}
+
+
+@router.post("/<project_id>/tasks")
+def create_task(project_id: int, data: TaskCreate):
+    user = current_user()
+    require_project_role(user, project_id, "editor")
+    if data.assignee_id:
+        require_member(project_id, data.assignee_id)          # chỉ giao cho thành viên dự án
+    row = db.fetch_one(
+        f"""INSERT INTO tasks (project_id, title, description, assignee_id, due_date, created_by)
+            VALUES (%s, %s, %s, %s, %s, %s) RETURNING {COLS}""",
+        (project_id, data.title, data.description, data.assignee_id, data.due_date, user.sub),
+    )
+    return row, 201
+
+
+@router.patch("/<project_id>/tasks/<task_id>")
+def update_task(project_id: int, task_id: int, data: TaskUpdate):
+    require_project_role(current_user(), project_id, "editor")
+    changes = data.model_dump(exclude_unset=True)
+    if not changes:
+        return get_or_404(project_id, task_id)
+    sets = ", ".join(f"{k} = %({k})s" for k in changes)        # khoá lấy từ schema, không từ người dùng
+    row = db.fetch_one(
+        f"UPDATE tasks SET {sets}, updated_at = now() WHERE id = %(id)s AND project_id = %(pid)s RETURNING {COLS}",
+        {**changes, "id": task_id, "pid": project_id},
+    )
+    if row is None:
+        raise NotFound("Không có công việc")
+    return row
+
+
+@router.delete("/<project_id>/tasks/<task_id>")
+def delete_task(project_id: int, task_id: int):
+    require_project_role(current_user(), project_id, "editor")
+    if db.execute("DELETE FROM tasks WHERE id = %s AND project_id = %s", (task_id, project_id)) == 0:
+        raise NotFound("Không có công việc")
+    return None, 204
+
+
+def get_or_404(project_id: int, task_id: int):
+    row = db.fetch_one(f"SELECT {COLS} FROM tasks WHERE id = %s AND project_id = %s", (task_id, project_id))
+    if row is None:
+        raise NotFound("Không có công việc")
+    return row
+
+
+def require_member(project_id: int, user_id: str):
+    if not db.fetch_one("SELECT 1 FROM project_members WHERE project_id = %s AND user_id = %s", (project_id, user_id)):
+        raise NotFound("Người được giao không thuộc dự án")
+</pre>
+<p><code>current_user()</code> trong <code>core/auth.py</code> đọc <code>router.current_event.raw_event</code> qua <code>user_from_event</code> rồi gọi <code>ensure_user</code> (bài {{n:phan-quyen-api}}). Các route <code>projects.py</code> (tạo dự án + owner trong transaction, mời thành viên theo email), <code>me.py</code>, <code>uploads.py</code>, <code>admin.py</code> viết theo cùng mẫu: phần bài tập ở cuối.</p>
+
+<h2>Bước 4: template ứng dụng</h2>
+<pre lang="yaml" file="api/template.yaml (phần khác so với bài 17)">
+Parameters:
+  Stage: { Type: String, AllowedValues: [dev, prod] }
+  AllowOrigin: { Type: String }
+
+Globals:
+  Function:
+    Runtime: python3.13
+    Architectures: [arm64]
+    MemorySize: 1024
+    Timeout: 20
+    Tracing: Active
+    Environment:
+      Variables:
+        STAGE: !Ref Stage
+        ALLOW_ORIGIN: !Ref AllowOrigin
+        POWERTOOLS_SERVICE_NAME: qlcv-api
+        POWERTOOLS_METRICS_NAMESPACE: QuanLyCongViec
+        DB_HOST: { "Fn::ImportValue": !Sub "qlcv-${Stage}-db-host" }
+        DB_NAME: appdb
+        DB_SECRET_ARN: { "Fn::ImportValue": !Sub "qlcv-${Stage}-db-secret" }
+        JOBS_QUEUE_URL: !Ref JobsQueue
+        UPLOAD_BUCKET: !Ref UploadBucket
+    VpcConfig:
+      SubnetIds: !Split [",", { "Fn::ImportValue": !Sub "qlcv-${Stage}-private-subnets" }]
+      SecurityGroupIds: [{ "Fn::ImportValue": !Sub "qlcv-${Stage}-lambda-sg" }]
+</pre>
+<p>Phần <code>Resources</code> gồm: <code>Api</code> (Cognito authorizer lấy <code>UserPoolArn</code> bằng <code>ImportValue</code>), <code>ApiFunction</code> (route <code>/me</code>, <code>/projects</code>, <code>/projects/{proxy+}</code>, <code>/uploads</code>, <code>/admin/{proxy+}</code>), <code>MigrateFunction</code>, <code>JobsQueue</code> + <code>JobsDLQ</code> + <code>WorkerFunction</code>, <code>RemindersFunction</code> (ScheduleV2), <code>UploadBucket</code> (CORS, block public access, lifecycle), log group có retention, ba alarm và SNS topic. Mỗi phần đã có mẫu ở bài {{n:sam}}, {{n:bat-dong-bo}}, {{n:giam-sat}}.</p>
+<aside class="warn"><p>Lambda trong VPC này không có NAT: gọi được S3 (gateway endpoint) và Secrets Manager (interface endpoint), nhưng <b>không</b> gọi được SQS. Hai cách: thêm interface endpoint cho SQS vào <code>infra.yaml</code>, hoặc để hàm gửi tin nhắn ra hàng đợi nằm ngoài VPC. Bản học tập chọn thêm endpoint <code>sqs</code> (cùng mẫu với <code>SecretsEndpoint</code>). Trigger post confirmation cần gọi API Cognito: đặt nó ngoài VPC và ghi vào DB bằng cách gửi tin qua SQS cho worker, hoặc thêm endpoint / NAT.</p></aside>
+
+<h2>Bước 5: test ở máy</h2>
+<pre lang="ps">
+cd api
+py -3.13 -m venv .venv; .\.venv\Scripts\Activate.ps1
+pip install -r requirements-dev.txt
+docker run -d --name pg-test -e POSTGRES_PASSWORD=test -e POSTGRES_DB=test -p 5433:5432 postgres:17
+pytest --cov=src
+</pre>
+<p>Tối thiểu phải có: test phân quyền cho mỗi route (owner / editor / viewer / người ngoài / chưa đăng nhập), test validation, test repository với PostgreSQL thật, test worker xử lý tin trùng.</p>
+
+<h2>Bước 6: deploy, migrate, thử</h2>
+<pre lang="ps">
+sam build --use-container
+sam deploy --guided --config-env dev        # lần đầu, sau đó: sam deploy --config-env dev
+aws lambda invoke --function-name qlcv-migrate-dev --cli-read-timeout 900 out.json; Get-Content out.json
+
+$API = aws cloudformation describe-stacks --stack-name qlcv-api-dev `
+  --query "Stacks[0].Outputs[?OutputKey=='ApiUrl'].OutputValue" --output text
+$env:COGNITO_CLIENT_ID = aws cloudformation list-exports --query "Exports[?Name=='qlcv-dev-web-client-id'].Value" --output text
+.\scripts\token.ps1 -Email ban@example.com
+$h = @{ Authorization = $ID_TOKEN }
+Invoke-RestMethod "$API/me" -Headers $h
+$p = Invoke-RestMethod "$API/projects" -Method Post -Headers $h -ContentType "application/json; charset=utf-8" -Body '{"name":"Dự án đầu tiên"}'
+Invoke-RestMethod "$API/projects/$($p.id)/tasks" -Method Post -Headers $h -ContentType "application/json; charset=utf-8" -Body '{"title":"Viết tài liệu","due_date":"2025-12-31"}'
+Invoke-RestMethod "$API/projects/$($p.id)/tasks" -Headers $h
+</pre>
+<p>Mở đường hầm (<code>tunnel.ps1</code>), xem dữ liệu trong DBeaver, chạy <code>seed.py</code> để có nhiều dữ liệu thử phân trang.</p>
+
+<h2>Bước 7: Angular</h2>
+<ol class="steps">
+<li><code>npx @angular/cli new web --routing --style=scss</code>, <code>npm i aws-amplify @aws-amplify/ui-angular</code>.</li>
+<li><code>environment.development.ts</code>: <code>apiUrl</code>, <code>userPoolId</code>, <code>userPoolClientId</code> từ output của stack.</li>
+<li><code>Amplify.configure</code> trong <code>main.ts</code>, màn hình đăng nhập bằng <code>amplify-authenticator</code>.</li>
+<li>Interceptor gắn ID token, interceptor xử lý lỗi (bài {{n:angular-amplify}}).</li>
+<li>Màn hình: danh sách dự án (từ <code>/me</code>), chi tiết dự án với danh sách công việc lọc theo trạng thái, form tạo / sửa hiển thị lỗi từng trường, upload đính kèm.</li>
+<li>Ẩn nút sửa / xoá với <code>viewer</code> (nhưng nhớ backend vẫn tự kiểm).</li>
+<li>Deploy lên Amplify Hosting: nối repo, <code>amplify.yml</code> với <code>baseDirectory: web/dist/web/browser</code>, luật rewrite SPA, biến môi trường theo nhánh.</li>
+<li>Cập nhật tham số <code>AllowOrigin</code> của stack API thành domain Amplify Hosting, deploy lại API.</li>
+</ol>
+
+<h2>Bước 8: CI/CD và môi trường prod</h2>
+<ol class="steps">
+<li>OIDC provider và role <code>gha-deploy-dev</code>, <code>gha-deploy-prod</code> (bài {{n:ci-cd}}).</li>
+<li>Workflow: PR chạy test, merge vào <code>main</code> deploy dev + migrate + smoke test, job prod chờ duyệt.</li>
+<li>Deploy <code>infra.yaml</code> với <code>Stage=prod</code> (RDS Multi-AZ, deletion protection), rồi pipeline deploy API prod.</li>
+<li>Bật <code>AutoPublishAlias</code> + canary cho prod.</li>
+</ol>
+
+<h2>Bước 9: vận hành</h2>
+<ul>
+<li>Alarm: lỗi Lambda, 5XX API, throttles, DLQ có tin, RDS CPU / kết nối / dung lượng, budget.</li>
+<li>Dashboard CloudWatch cho môi trường prod.</li>
+<li>Ba truy vấn Logs Insights đã lưu.</li>
+<li>Diễn tập: gây lỗi có chủ đích ở dev, tìm nguyên nhân chỉ bằng log và metric, rollback alias.</li>
+</ul>
+
+<h2>Bước 10: dọn dẹp</h2>
+<pre lang="ps">
+sam delete --stack-name qlcv-api-dev
+aws s3 rm s3://TEN-UPLOAD-BUCKET --recursive        # bucket phải rỗng mới xoá được
+aws cloudformation delete-stack --stack-name qlcv-infra-dev
+aws cloudformation wait stack-delete-complete --stack-name qlcv-infra-dev
+aws rds describe-db-snapshots --query "DBSnapshots[].DBSnapshotIdentifier"   # xoá snapshot cuối nếu không cần
+</pre>
+<aside class="tip"><p>Xoá stack có hàm trong VPC có thể mất 20 đến 40 phút vì AWS chờ giải phóng network interface. Không cần lo, cứ để chạy.</p></aside>
+
+<h2>Tự đánh giá</h2>
+<table>
+<tr><th>Hạng mục</th><th>Đạt khi</th></tr>
+<tr><td>Chức năng</td><td>Mọi API trong bảng tính năng chạy được từ Angular trên Amplify Hosting</td></tr>
+<tr><td>Phân quyền</td><td>Người ngoài nhận 404 với mọi dữ liệu dự án, viewer không sửa được, có test cho từng trường hợp</td></tr>
+<tr><td>Dữ liệu</td><td>Mọi thay đổi schema qua migration, migration chạy tự động trong pipeline</td></tr>
+<tr><td>Đóng gói</td><td>Build từ Windows hoặc CI đều chạy đúng trên Lambda arm64</td></tr>
+<tr><td>Vận hành</td><td>Có alarm, log JSON có requestId, tìm được lỗi trong 5 phút từ một requestId</td></tr>
+<tr><td>Bảo mật</td><td>Qua toàn bộ checklist ở bài {{n:bao-mat}}</td></tr>
+<tr><td>Chi phí</td><td>Biết hoá đơn ước tính, có budget alarm</td></tr>
+</table>
+
+<details class="ex"><summary>Phần tự làm</summary>
+<ol>
+<li><code>routes/projects.py</code>: tạo dự án (transaction thêm owner), danh sách dự án của tôi, mời thành viên theo email (người được mời phải có tài khoản: tra bảng <code>users</code>), đổi vai trò, xoá thành viên (owner cuối cùng không được rời dự án).</li>
+<li><code>routes/uploads.py</code> + bảng <code>attachments</code>: xin URL upload, xác nhận upload (kiểm tra object có tồn tại bằng <code>head_object</code>, kích thước đúng), danh sách đính kèm của công việc với URL tải có hạn.</li>
+<li><code>routes/admin.py</code>: chỉ nhóm <code>admin</code>, thống kê số người dùng, dự án, công việc theo trạng thái trong 30 ngày.</li>
+<li>Worker gửi email nhắc việc (dùng Amazon SES ở sandbox mode, chỉ gửi tới email đã xác minh).</li>
+</ol>
+<details class="sol"><summary>Gợi ý "owner cuối cùng"</summary>
+<pre lang="py">
+def remove_member(user, project_id: int, member_id: str):
+    require_project_role(user, project_id, "owner")
+    conn = db.get_conn()
+    with conn.transaction():
+        owners = conn.execute(
+            "SELECT user_id FROM project_members WHERE project_id = %s AND role = 'owner' FOR UPDATE",
+            (project_id,),
+        ).fetchall()
+        if len(owners) == 1 and str(owners[0]["user_id"]) == member_id:
+            raise Conflict("Dự án phải còn ít nhất một owner")
+        n = conn.execute("DELETE FROM project_members WHERE project_id = %s AND user_id = %s",
+                         (project_id, member_id)).rowcount
+        if n == 0:
+            raise NotFound("Không có thành viên này")
+</pre>
+<p><code>FOR UPDATE</code> khoá các dòng owner, tránh trường hợp hai owner cùng lúc rời dự án và dự án không còn ai.</p>
+</details>
+</details>

@@ -35,11 +35,518 @@
     <p class="lead">Angular + Cognito + API Gateway + Lambda Python + RDS PostgreSQL. Dựng mạng, database, API, phân quyền, migration, test, deploy, CI/CD, giám sát.</p>
     <div class="goals"><b>Học xong bài này bạn sẽ:</b><ul><li>Tự dựng trọn một hệ thống serverless</li><li>Ghép mọi kiến thức vào một dự án chạy thật</li><li>Có mẫu để áp vào dự án ở công ty</li></ul></div>
   </header>
-  <div class="prose"><p>Bài này đang được viết.</p></div>
+  <div class="prose"><h2 id="de-bai"><a href="#de-bai" class="anchor" aria-hidden="true">#</a>Đề bài</h2>
+<p>Xây hệ thống <b>Quản lý công việc</b> cho các nhóm nhỏ, cùng kiến trúc với dự án của bạn: Angular, Cognito, API Gateway, Lambda Python, RDS PostgreSQL. Làm xong, bạn có một mẫu hoàn chỉnh để đối chiếu với dự án công ty và một sản phẩm để đưa vào CV.</p>
+<table>
+<tr><th>Tính năng</th><th>Chi tiết</th></tr>
+<tr><td>Tài khoản</td><td>Đăng ký bằng email, xác nhận, đăng nhập, quên mật khẩu (Cognito). Người dùng mới tự có dòng trong bảng <code>users</code></td></tr>
+<tr><td>Dự án</td><td>Tạo dự án, mời thành viên bằng email với vai trò owner / editor / viewer</td></tr>
+<tr><td>Công việc</td><td>CRUD công việc trong dự án, trạng thái todo / doing / done, hạn chót, người phụ trách, lọc và phân trang</td></tr>
+<tr><td>Đính kèm</td><td>Upload file lên S3 bằng presigned URL</td></tr>
+<tr><td>Chạy nền</td><td>8 giờ sáng gửi nhắc việc sắp tới hạn (qua SQS)</td></tr>
+<tr><td>Quản trị</td><td>Nhóm <code>admin</code> xem thống kê toàn hệ thống</td></tr>
+<tr><td>Vận hành</td><td>Hai môi trường dev / prod, CI/CD bằng GitHub Actions, alarm, log JSON, migration tự động</td></tr>
+</table>
+
+<h2 id="cau-truc-repo"><a href="#cau-truc-repo" class="anchor" aria-hidden="true">#</a>Cấu trúc repo</h2>
+<div class="code"><div class="code-h"><span>quan-ly-cong-viec/</span><button class="copy" type="button">Sao chép</button></div><pre><code>quan-ly-cong-viec/
+├── infra/
+│   └── infra.yaml               # VPC, RDS, Cognito, bastion: ít thay đổi, deploy riêng
+├── api/
+│   ├── template.yaml            # SAM: API, các hàm, hàng đợi, lịch
+│   ├── samconfig.toml
+│   ├── src/
+│   │   ├── app.py               # API (Powertools resolver)
+│   │   ├── worker.py            # xử lý SQS
+│   │   ├── reminders.py         # chạy theo lịch
+│   │   ├── triggers/post_confirmation.py
+│   │   ├── core/ (auth.py, errors.py, db.py, jsonx.py)
+│   │   ├── routes/ (tasks.py, projects.py, me.py, uploads.py, admin.py)
+│   │   ├── services/ repositories/ schemas/
+│   │   └── requirements.txt
+│   ├── migrate/ (app.py, migrate.py)
+│   ├── migrations/ (001_init.sql, 002_..., ...)
+│   ├── tests/
+│   └── scripts/ (tunnel.ps1, token.ps1, invoke_local.py, seed.py)
+├── web/                          # Angular
+└── .github/workflows/ (api.yml)</code></pre></div>
+<p>Tách <b>hạ tầng nền</b> (VPC, RDS, Cognito) khỏi <b>ứng dụng</b> (API, hàm): hạ tầng hiếm khi đổi và đổi sai thì rất đắt (xoá nhầm database), ứng dụng deploy nhiều lần mỗi ngày. Stack ứng dụng đọc thông tin hạ tầng qua <b>export</b> của CloudFormation.</p>
+
+<h2 id="buoc-1-ha-tang-nen"><a href="#buoc-1-ha-tang-nen" class="anchor" aria-hidden="true">#</a>Bước 1: hạ tầng nền</h2>
+<p>Bản học tập này tiết kiệm chi phí: không NAT Gateway, Lambda và RDS ở private subnet, bastion ở public subnet có IP công khai nhưng <b>không mở inbound</b> nào (vào bằng SSM), một VPC endpoint cho Secrets Manager. Production nên đặt bastion trong private subnet kèm endpoint SSM, RDS Multi-AZ, bật deletion protection.</p>
+<div class="code"><div class="code-h"><span>infra/infra.yaml</span><button class="copy" type="button">Sao chép</button></div><pre><code>AWSTemplateFormatVersion: <span class="s">&quot;2010-09-09&quot;</span>
+Description: Hạ tầng nền - VPC, RDS PostgreSQL, Cognito, bastion SSM
+
+Parameters:
+  Stage: { Type: String, AllowedValues: [dev, prod] }
+  BastionAmi:
+    Type: AWS::SSM::Parameter::Value&lt;AWS::EC2::Image::Id&gt;
+    Default: /aws/service/ami-amazon-linux-latest/al2023-ami-kernel-default-arm64
+
+Resources:
+  Vpc:
+    Type: AWS::EC2::VPC
+    Properties: { CidrBlock: <span class="n">10.20</span>.<span class="n">0.0</span>/<span class="n">16</span>, EnableDnsHostnames: <span class="b">true</span>, EnableDnsSupport: <span class="b">true</span>,
+                  Tags: [{ Key: Name, Value: !Sub qlcv-${Stage} }] }
+  Igw: { Type: AWS::EC2::InternetGateway }
+  IgwAttach: { Type: AWS::EC2::VPCGatewayAttachment, Properties: { VpcId: !Ref Vpc, InternetGatewayId: !Ref Igw } }
+
+  PublicSubnet:
+    Type: AWS::EC2::Subnet
+    Properties: { VpcId: !Ref Vpc, CidrBlock: <span class="n">10.20</span>.<span class="n">0.0</span>/<span class="n">24</span>, MapPublicIpOnLaunch: <span class="b">true</span>,
+                  AvailabilityZone: !Select [<span class="n">0</span>, !GetAZs <span class="s">&quot;&quot;</span>] }
+  PrivateSubnetA:
+    Type: AWS::EC2::Subnet
+    Properties: { VpcId: !Ref Vpc, CidrBlock: <span class="n">10.20</span>.<span class="n">10.0</span>/<span class="n">24</span>, AvailabilityZone: !Select [<span class="n">0</span>, !GetAZs <span class="s">&quot;&quot;</span>] }
+  PrivateSubnetB:
+    Type: AWS::EC2::Subnet
+    Properties: { VpcId: !Ref Vpc, CidrBlock: <span class="n">10.20</span>.<span class="n">11.0</span>/<span class="n">24</span>, AvailabilityZone: !Select [<span class="n">1</span>, !GetAZs <span class="s">&quot;&quot;</span>] }
+
+  PublicRt: { Type: AWS::EC2::RouteTable, Properties: { VpcId: !Ref Vpc } }
+  PublicDefault:
+    Type: AWS::EC2::Route
+    DependsOn: IgwAttach
+    Properties: { RouteTableId: !Ref PublicRt, DestinationCidrBlock: <span class="n">0.0</span>.<span class="n">0.0</span>/<span class="n">0</span>, GatewayId: !Ref Igw }
+  PublicAssoc: { Type: AWS::EC2::SubnetRouteTableAssociation, Properties: { SubnetId: !Ref PublicSubnet, RouteTableId: !Ref PublicRt } }
+  PrivateRt: { Type: AWS::EC2::RouteTable, Properties: { VpcId: !Ref Vpc } }
+  PrivateAssocA: { Type: AWS::EC2::SubnetRouteTableAssociation, Properties: { SubnetId: !Ref PrivateSubnetA, RouteTableId: !Ref PrivateRt } }
+  PrivateAssocB: { Type: AWS::EC2::SubnetRouteTableAssociation, Properties: { SubnetId: !Ref PrivateSubnetB, RouteTableId: !Ref PrivateRt } }
+
+  S3Endpoint:                                  <span class="c"># miễn phí: Lambda trong VPC gọi được S3</span>
+    Type: AWS::EC2::VPCEndpoint
+    Properties: { VpcId: !Ref Vpc, ServiceName: !Sub <span class="s">&quot;com.amazonaws.${AWS::Region}.s3&quot;</span>,
+                  VpcEndpointType: Gateway, RouteTableIds: [!Ref PrivateRt] }
+
+  LambdaSg:
+    Type: AWS::EC2::SecurityGroup
+    Properties: { VpcId: !Ref Vpc, GroupDescription: Lambda functions }
+  BastionSg:
+    Type: AWS::EC2::SecurityGroup
+    Properties: { VpcId: !Ref Vpc, GroupDescription: SSM bastion, no inbound }
+  DbSg:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      VpcId: !Ref Vpc
+      GroupDescription: RDS
+      SecurityGroupIngress:
+        - { IpProtocol: tcp, FromPort: <span class="n">5432</span>, ToPort: <span class="n">5432</span>, SourceSecurityGroupId: !Ref LambdaSg }
+        - { IpProtocol: tcp, FromPort: <span class="n">5432</span>, ToPort: <span class="n">5432</span>, SourceSecurityGroupId: !Ref BastionSg }
+  EndpointSg:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      VpcId: !Ref Vpc
+      GroupDescription: Interface endpoints
+      SecurityGroupIngress:
+        - { IpProtocol: tcp, FromPort: <span class="n">443</span>, ToPort: <span class="n">443</span>, SourceSecurityGroupId: !Ref LambdaSg }
+
+  SecretsEndpoint:
+    Type: AWS::EC2::VPCEndpoint
+    Properties:
+      VpcId: !Ref Vpc
+      ServiceName: !Sub <span class="s">&quot;com.amazonaws.${AWS::Region}.secretsmanager&quot;</span>
+      VpcEndpointType: Interface
+      PrivateDnsEnabled: <span class="b">true</span>
+      SubnetIds: [!Ref PrivateSubnetA]          <span class="c"># một AZ cho bản học tập, production dùng hai</span>
+      SecurityGroupIds: [!Ref EndpointSg]
+
+  DbSubnets:
+    Type: AWS::RDS::DBSubnetGroup
+    Properties: { DBSubnetGroupDescription: private, SubnetIds: [!Ref PrivateSubnetA, !Ref PrivateSubnetB] }
+  Db:
+    Type: AWS::RDS::DBInstance
+    DeletionPolicy: Snapshot                   <span class="c"># xoá stack vẫn giữ lại snapshot</span>
+    UpdateReplacePolicy: Snapshot
+    Properties:
+      DBInstanceIdentifier: !Sub qlcv-${Stage}
+      Engine: postgres
+      DBInstanceClass: db.t4g.micro
+      AllocatedStorage: <span class="s">&quot;20&quot;</span>
+      StorageType: gp3
+      StorageEncrypted: <span class="b">true</span>
+      DBName: appdb
+      MasterUsername: postgres
+      ManageMasterUserPassword: <span class="b">true</span>           <span class="c"># mật khẩu do RDS tạo và cất trong Secrets Manager</span>
+      DBSubnetGroupName: !Ref DbSubnets
+      VPCSecurityGroups: [!Ref DbSg]
+      PubliclyAccessible: <span class="b">false</span>
+      MultiAZ: !If [IsProd, <span class="b">true</span>, <span class="b">false</span>]
+      BackupRetentionPeriod: !If [IsProd, <span class="n">7</span>, <span class="n">1</span>]
+      DeletionProtection: !If [IsProd, <span class="b">true</span>, <span class="b">false</span>]
+
+  BastionRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Statement: [{ Effect: Allow, Principal: { Service: ec2.amazonaws.com }, Action: sts:AssumeRole }]
+      ManagedPolicyArns: [arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore]
+  BastionProfile: { Type: AWS::IAM::InstanceProfile, Properties: { Roles: [!Ref BastionRole] } }
+  Bastion:
+    Type: AWS::EC2::Instance
+    Properties:
+      ImageId: !Ref BastionAmi
+      InstanceType: t4g.nano
+      SubnetId: !Ref PublicSubnet
+      SecurityGroupIds: [!Ref BastionSg]
+      IamInstanceProfile: !Ref BastionProfile
+      Tags: [{ Key: Name, Value: !Sub bastion-${Stage} }]
+
+  UserPool:
+    Type: AWS::Cognito::UserPool
+    Properties:
+      UserPoolName: !Sub qlcv-${Stage}
+      UsernameAttributes: [email]
+      AutoVerifiedAttributes: [email]
+      Policies: { PasswordPolicy: { MinimumLength: <span class="n">10</span>, RequireNumbers: <span class="b">true</span>, RequireUppercase: <span class="b">true</span>, RequireLowercase: <span class="b">true</span>, RequireSymbols: <span class="b">false</span> } }
+      AccountRecoverySetting: { RecoveryMechanisms: [{ Name: verified_email, Priority: <span class="n">1</span> }] }
+  WebClient:
+    Type: AWS::Cognito::UserPoolClient
+    Properties:
+      UserPoolId: !Ref UserPool
+      ClientName: web
+      GenerateSecret: <span class="b">false</span>
+      ExplicitAuthFlows: [ALLOW_USER_SRP_AUTH, ALLOW_REFRESH_TOKEN_AUTH, ALLOW_USER_PASSWORD_AUTH]
+      PreventUserExistenceErrors: ENABLED
+  AdminGroup: { Type: AWS::Cognito::UserPoolGroup, Properties: { UserPoolId: !Ref UserPool, GroupName: admin } }
+
+Conditions:
+  IsProd: !Equals [!Ref Stage, prod]
+
+Outputs:
+  PrivateSubnets: { Value: !Join [<span class="s">&quot;,&quot;</span>, [!Ref PrivateSubnetA, !Ref PrivateSubnetB]], Export: { Name: !Sub qlcv-${Stage}-private-subnets } }
+  LambdaSg:       { Value: !Ref LambdaSg, Export: { Name: !Sub qlcv-${Stage}-lambda-sg } }
+  DbHost:         { Value: !GetAtt Db.Endpoint.Address, Export: { Name: !Sub qlcv-${Stage}-db-host } }
+  DbSecretArn:    { Value: !GetAtt Db.MasterUserSecret.SecretArn, Export: { Name: !Sub qlcv-${Stage}-db-secret } }
+  UserPoolId:     { Value: !Ref UserPool, Export: { Name: !Sub qlcv-${Stage}-user-pool-id } }
+  UserPoolArn:    { Value: !GetAtt UserPool.Arn, Export: { Name: !Sub qlcv-${Stage}-user-pool-arn } }
+  WebClientId:    { Value: !Ref WebClient, Export: { Name: !Sub qlcv-${Stage}-web-client-id } }</code></pre></div>
+<div class="code"><div class="code-h"><span>PowerShell (Windows)</span><button class="copy" type="button">Sao chép</button></div><pre><code>$env:AWS_PROFILE = <span class="s">&quot;ca-nhan&quot;</span>
+<span class="k">aws</span> cloudformation deploy --stack-name qlcv-infra-dev --template-file infra/infra.yaml `
+  --parameter-overrides Stage=dev --capabilities CAPABILITY_IAM
+<span class="k">aws</span> cloudformation describe-stacks --stack-name qlcv-infra-dev --query <span class="s">&quot;Stacks[0].Outputs&quot;</span> --output table</code></pre></div>
+<p>Chờ khoảng 10 đến 15 phút (RDS lâu nhất). Ghi lại các output.</p>
+<aside class="warn"><p>Stack này tốn khoảng 25 đến 35 USD mỗi tháng nếu để chạy liên tục (RDS, endpoint, bastion). Học xong một buổi thì stop RDS và bastion, xong dự án thì xoá stack (bước cuối bài).</p></aside>
+
+<h2 id="buoc-2-database"><a href="#buoc-2-database" class="anchor" aria-hidden="true">#</a>Bước 2: database</h2>
+<div class="code"><div class="code-h"><span>api/migrations/001_init.sql</span><button class="copy" type="button">Sao chép</button></div><pre><code><span class="k">CREATE</span> <span class="k">TABLE</span> users (
+    id           <span class="t">UUID</span> <span class="k">PRIMARY</span> <span class="k">KEY</span>,                 <span class="c">-- sub của Cognito</span>
+    email        <span class="t">TEXT</span> <span class="k">NOT</span> <span class="k">NULL</span>,
+    display_name <span class="t">TEXT</span>,
+    created_at   <span class="t">TIMESTAMPTZ</span> <span class="k">NOT</span> <span class="k">NULL</span> <span class="k">DEFAULT</span> <span class="k">now</span>(),
+    last_seen_at <span class="t">TIMESTAMPTZ</span>
+);
+<span class="k">CREATE</span> <span class="k">UNIQUE</span> <span class="k">INDEX</span> users_email_idx <span class="k">ON</span> users (lower(email));
+
+<span class="k">CREATE</span> <span class="k">TABLE</span> projects (
+    id         <span class="t">BIGINT</span> GENERATED ALWAYS <span class="k">AS</span> IDENTITY <span class="k">PRIMARY</span> <span class="k">KEY</span>,
+    name       <span class="t">TEXT</span> <span class="k">NOT</span> <span class="k">NULL</span> <span class="k">CHECK</span> (length(name) <span class="k">BETWEEN</span> <span class="n">1</span> <span class="k">AND</span> <span class="n">100</span>),
+    created_by <span class="t">UUID</span> <span class="k">NOT</span> <span class="k">NULL</span> <span class="k">REFERENCES</span> users(id),
+    created_at <span class="t">TIMESTAMPTZ</span> <span class="k">NOT</span> <span class="k">NULL</span> <span class="k">DEFAULT</span> <span class="k">now</span>()
+);
+
+<span class="k">CREATE</span> <span class="k">TABLE</span> project_members (
+    project_id <span class="t">BIGINT</span> <span class="k">NOT</span> <span class="k">NULL</span> <span class="k">REFERENCES</span> projects(id) <span class="k">ON</span> <span class="k">DELETE</span> <span class="k">CASCADE</span>,
+    user_id    <span class="t">UUID</span>   <span class="k">NOT</span> <span class="k">NULL</span> <span class="k">REFERENCES</span> users(id),
+    role       <span class="t">TEXT</span>   <span class="k">NOT</span> <span class="k">NULL</span> <span class="k">CHECK</span> (role <span class="k">IN</span> (<span class="s">'owner'</span>, <span class="s">'editor'</span>, <span class="s">'viewer'</span>)),
+    <span class="k">PRIMARY</span> <span class="k">KEY</span> (project_id, user_id)
+);
+<span class="k">CREATE</span> <span class="k">INDEX</span> project_members_user_idx <span class="k">ON</span> project_members (user_id);
+
+<span class="k">CREATE</span> <span class="k">TABLE</span> tasks (
+    id               <span class="t">BIGINT</span> GENERATED ALWAYS <span class="k">AS</span> IDENTITY <span class="k">PRIMARY</span> <span class="k">KEY</span>,
+    project_id       <span class="t">BIGINT</span> <span class="k">NOT</span> <span class="k">NULL</span> <span class="k">REFERENCES</span> projects(id) <span class="k">ON</span> <span class="k">DELETE</span> <span class="k">CASCADE</span>,
+    title            <span class="t">TEXT</span> <span class="k">NOT</span> <span class="k">NULL</span> <span class="k">CHECK</span> (length(title) <span class="k">BETWEEN</span> <span class="n">1</span> <span class="k">AND</span> <span class="n">200</span>),
+    description      <span class="t">TEXT</span>,
+    status           <span class="t">TEXT</span> <span class="k">NOT</span> <span class="k">NULL</span> <span class="k">DEFAULT</span> <span class="s">'todo'</span> <span class="k">CHECK</span> (status <span class="k">IN</span> (<span class="s">'todo'</span>, <span class="s">'doing'</span>, <span class="s">'done'</span>)),
+    assignee_id      <span class="t">UUID</span> <span class="k">REFERENCES</span> users(id),
+    due_date         <span class="t">DATE</span>,
+    reminder_sent_at <span class="t">TIMESTAMPTZ</span>,
+    created_by       <span class="t">UUID</span> <span class="k">NOT</span> <span class="k">NULL</span> <span class="k">REFERENCES</span> users(id),
+    created_at       <span class="t">TIMESTAMPTZ</span> <span class="k">NOT</span> <span class="k">NULL</span> <span class="k">DEFAULT</span> <span class="k">now</span>(),
+    updated_at       <span class="t">TIMESTAMPTZ</span> <span class="k">NOT</span> <span class="k">NULL</span> <span class="k">DEFAULT</span> <span class="k">now</span>()
+);
+<span class="k">CREATE</span> <span class="k">INDEX</span> tasks_project_created_idx <span class="k">ON</span> tasks (project_id, created_at <span class="k">DESC</span>, id <span class="k">DESC</span>);
+<span class="k">CREATE</span> <span class="k">INDEX</span> tasks_assignee_idx <span class="k">ON</span> tasks (assignee_id) <span class="k">WHERE</span> status &lt;&gt; <span class="s">'done'</span>;
+<span class="k">CREATE</span> <span class="k">INDEX</span> tasks_due_reminder_idx <span class="k">ON</span> tasks (due_date) <span class="k">WHERE</span> status &lt;&gt; <span class="s">'done'</span> <span class="k">AND</span> reminder_sent_at <span class="k">IS</span> <span class="k">NULL</span>;
+
+<span class="k">CREATE</span> <span class="k">TABLE</span> attachments (
+    id         <span class="t">BIGINT</span> GENERATED ALWAYS <span class="k">AS</span> IDENTITY <span class="k">PRIMARY</span> <span class="k">KEY</span>,
+    task_id    <span class="t">BIGINT</span> <span class="k">NOT</span> <span class="k">NULL</span> <span class="k">REFERENCES</span> tasks(id) <span class="k">ON</span> <span class="k">DELETE</span> <span class="k">CASCADE</span>,
+    s3_key     <span class="t">TEXT</span> <span class="k">NOT</span> <span class="k">NULL</span>,
+    file_name  <span class="t">TEXT</span> <span class="k">NOT</span> <span class="k">NULL</span>,
+    size_bytes <span class="t">BIGINT</span> <span class="k">NOT</span> <span class="k">NULL</span>,
+    created_by <span class="t">UUID</span> <span class="k">NOT</span> <span class="k">NULL</span> <span class="k">REFERENCES</span> users(id),
+    created_at <span class="t">TIMESTAMPTZ</span> <span class="k">NOT</span> <span class="k">NULL</span> <span class="k">DEFAULT</span> <span class="k">now</span>()
+);</code></pre></div>
+<p>Hàm <code>migrate</code> (bài 12) sẽ chạy file này sau lần deploy đầu.</p>
+
+<h2 id="buoc-3-code-api"><a href="#buoc-3-code-api" class="anchor" aria-hidden="true">#</a>Bước 3: code API</h2>
+<p>Ghép các mảnh đã viết ở những bài trước:</p>
+<table>
+<tr><th>File</th><th>Lấy từ bài</th></tr>
+<tr><td><code>core/db.py</code> (kết nối lười, thử lại một lần)</td><td>10</td></tr>
+<tr><td><code>core/jsonx.py</code> (Decimal, datetime, UUID sang JSON)</td><td>3</td></tr>
+<tr><td><code>core/errors.py</code>, <code>core/auth.py</code> (<code>user_from_event</code>, nhóm)</td><td>7, 14</td></tr>
+<tr><td><code>services/access.py</code> (<code>require_project_role</code>)</td><td>14</td></tr>
+<tr><td><code>services/upload.py</code>, <code>worker.py</code>, <code>reminders.py</code></td><td>23</td></tr>
+<tr><td><code>triggers/post_confirmation.py</code></td><td>13</td></tr>
+</table>
+<p>Phần mới là <code>app.py</code> ghép mọi router với Powertools và route công việc theo dự án:</p>
+<div class="code"><div class="code-h"><span>api/src/app.py</span><button class="copy" type="button">Sao chép</button></div><pre><code><span class="k">import</span> os
+
+<span class="k">from</span> aws_lambda_powertools <span class="k">import</span> Logger, Metrics, Tracer
+<span class="k">from</span> aws_lambda_powertools.event_handler <span class="k">import</span> APIGatewayRestResolver, CORSConfig, Response, content_types
+<span class="k">from</span> aws_lambda_powertools.logging <span class="k">import</span> correlation_paths
+
+<span class="k">from</span> core.errors <span class="k">import</span> AppError
+<span class="k">from</span> routes <span class="k">import</span> admin, me, projects, tasks, uploads
+
+logger = <span class="f">Logger</span>()
+tracer = <span class="f">Tracer</span>()
+metrics = <span class="f">Metrics</span>()
+
+app = <span class="f">APIGatewayRestResolver</span>(
+    cors=<span class="f">CORSConfig</span>(allow_origin=os.environ[<span class="s">&quot;ALLOW_ORIGIN&quot;</span>], allow_headers=[<span class="s">&quot;Authorization&quot;</span>], max_age=<span class="n">600</span>),
+    enable_validation=<span class="k">True</span>,
+)
+app.<span class="f">include_router</span>(me.router, prefix=<span class="s">&quot;/me&quot;</span>)
+app.<span class="f">include_router</span>(projects.router, prefix=<span class="s">&quot;/projects&quot;</span>)
+app.<span class="f">include_router</span>(tasks.router, prefix=<span class="s">&quot;/projects&quot;</span>)      <span class="c"># /projects/&lt;pid&gt;/tasks...</span>
+app.<span class="f">include_router</span>(uploads.router, prefix=<span class="s">&quot;/uploads&quot;</span>)
+app.<span class="f">include_router</span>(admin.router, prefix=<span class="s">&quot;/admin&quot;</span>)
+
+
+@app.<span class="f">exception_handler</span>(AppError)
+<span class="k">def</span> <span class="f">on_app_error</span>(ex: AppError):
+    rid = app.current_event.request_context.request_id
+    body = {<span class="s">&quot;error&quot;</span>: {<span class="s">&quot;code&quot;</span>: ex.code, <span class="s">&quot;message&quot;</span>: ex.message, <span class="s">&quot;requestId&quot;</span>: rid}}
+    <span class="k">if</span> ex.details:
+        body[<span class="s">&quot;error&quot;</span>][<span class="s">&quot;details&quot;</span>] = ex.details
+    <span class="k">return</span> <span class="f">Response</span>(ex.status, content_types.APPLICATION_JSON, body)
+
+
+@app.<span class="f">exception_handler</span>(Exception)
+<span class="k">def</span> <span class="f">on_unexpected</span>(ex: Exception):
+    logger.<span class="f">exception</span>(<span class="s">&quot;Lỗi không mong đợi&quot;</span>)
+    rid = app.current_event.request_context.request_id
+    <span class="k">return</span> <span class="f">Response</span>(<span class="n">500</span>, content_types.APPLICATION_JSON,
+                    {<span class="s">&quot;error&quot;</span>: {<span class="s">&quot;code&quot;</span>: <span class="s">&quot;INTERNAL&quot;</span>, <span class="s">&quot;message&quot;</span>: <span class="s">&quot;Lỗi hệ thống, vui lòng thử lại&quot;</span>, <span class="s">&quot;requestId&quot;</span>: rid}})
+
+
+@logger.<span class="f">inject_lambda_context</span>(correlation_id_path=correlation_paths.API_GATEWAY_REST, clear_state=<span class="k">True</span>)
+@tracer.capture_lambda_handler
+@metrics.<span class="f">log_metrics</span>(capture_cold_start_metric=<span class="k">True</span>)
+<span class="k">def</span> <span class="f">handler</span>(event, context):
+    <span class="k">return</span> app.<span class="f">resolve</span>(event, context)</code></pre></div>
+<div class="code"><div class="code-h"><span>api/src/routes/tasks.py</span><button class="copy" type="button">Sao chép</button></div><pre><code><span class="k">from</span> typing <span class="k">import</span> Annotated
+
+<span class="k">from</span> aws_lambda_powertools.event_handler.api_gateway <span class="k">import</span> Router
+<span class="k">from</span> aws_lambda_powertools.event_handler.openapi.params <span class="k">import</span> Query
+
+<span class="k">from</span> core <span class="k">import</span> db
+<span class="k">from</span> core.auth <span class="k">import</span> current_user
+<span class="k">from</span> core.errors <span class="k">import</span> NotFound
+<span class="k">from</span> schemas.task <span class="k">import</span> Status, TaskCreate, TaskUpdate
+<span class="k">from</span> services.access <span class="k">import</span> require_project_role
+
+router = <span class="f">Router</span>()
+COLS = <span class="s">&quot;id, project_id, title, description, status, assignee_id, due_date, created_at, updated_at&quot;</span>
+
+
+@router.<span class="f">get</span>(<span class="s">&quot;/&lt;project_id&gt;/tasks&quot;</span>)
+<span class="k">def</span> <span class="f">list_tasks</span>(project_id: <span class="t">int</span>,
+               status: Annotated[Status | <span class="k">None</span>, <span class="f">Query</span>()] = <span class="k">None</span>,
+               limit: Annotated[<span class="t">int</span>, <span class="f">Query</span>(ge=<span class="n">1</span>, le=<span class="n">100</span>)] = <span class="n">20</span>,
+               offset: Annotated[<span class="t">int</span>, <span class="f">Query</span>(ge=<span class="n">0</span>)] = <span class="n">0</span>):
+    <span class="f">require_project_role</span>(<span class="f">current_user</span>(), project_id, <span class="s">&quot;viewer&quot;</span>)
+    rows = db.<span class="f">fetch_all</span>(
+        <span class="s">f&quot;&quot;&quot;SELECT {COLS} FROM tasks WHERE project_id = %(p)s AND (%(s)s::text IS NULL OR status = %(s)s)
+            ORDER BY created_at DESC, id DESC LIMIT %(l)s OFFSET %(o)s&quot;&quot;&quot;</span>,
+        {<span class="s">&quot;p&quot;</span>: project_id, <span class="s">&quot;s&quot;</span>: status, <span class="s">&quot;l&quot;</span>: limit, <span class="s">&quot;o&quot;</span>: offset},
+    )
+    <span class="k">return</span> {<span class="s">&quot;items&quot;</span>: rows, <span class="s">&quot;limit&quot;</span>: limit, <span class="s">&quot;offset&quot;</span>: offset}
+
+
+@router.<span class="f">post</span>(<span class="s">&quot;/&lt;project_id&gt;/tasks&quot;</span>)
+<span class="k">def</span> <span class="f">create_task</span>(project_id: <span class="t">int</span>, data: TaskCreate):
+    user = <span class="f">current_user</span>()
+    <span class="f">require_project_role</span>(user, project_id, <span class="s">&quot;editor&quot;</span>)
+    <span class="k">if</span> data.assignee_id:
+        <span class="f">require_member</span>(project_id, data.assignee_id)          <span class="c"># chỉ giao cho thành viên dự án</span>
+    row = db.<span class="f">fetch_one</span>(
+        <span class="s">f&quot;&quot;&quot;INSERT INTO tasks (project_id, title, description, assignee_id, due_date, created_by)
+            VALUES (%s, %s, %s, %s, %s, %s) RETURNING {COLS}&quot;&quot;&quot;</span>,
+        (project_id, data.title, data.description, data.assignee_id, data.due_date, user.sub),
+    )
+    <span class="k">return</span> row, <span class="n">201</span>
+
+
+@router.<span class="f">patch</span>(<span class="s">&quot;/&lt;project_id&gt;/tasks/&lt;task_id&gt;&quot;</span>)
+<span class="k">def</span> <span class="f">update_task</span>(project_id: <span class="t">int</span>, task_id: <span class="t">int</span>, data: TaskUpdate):
+    <span class="f">require_project_role</span>(<span class="f">current_user</span>(), project_id, <span class="s">&quot;editor&quot;</span>)
+    changes = data.<span class="f">model_dump</span>(exclude_unset=<span class="k">True</span>)
+    <span class="k">if</span> <span class="k">not</span> changes:
+        <span class="k">return</span> <span class="f">get_or_404</span>(project_id, task_id)
+    sets = <span class="s">&quot;, &quot;</span>.<span class="f">join</span>(<span class="s">f&quot;{k} = %({k})s&quot;</span> <span class="k">for</span> k <span class="k">in</span> changes)        <span class="c"># khoá lấy từ schema, không từ người dùng</span>
+    row = db.<span class="f">fetch_one</span>(
+        <span class="s">f&quot;UPDATE tasks SET {sets}, updated_at = now() WHERE id = %(id)s AND project_id = %(pid)s RETURNING {COLS}&quot;</span>,
+        {**changes, <span class="s">&quot;id&quot;</span>: task_id, <span class="s">&quot;pid&quot;</span>: project_id},
+    )
+    <span class="k">if</span> row <span class="k">is</span> <span class="k">None</span>:
+        <span class="k">raise</span> <span class="f">NotFound</span>(<span class="s">&quot;Không có công việc&quot;</span>)
+    <span class="k">return</span> row
+
+
+@router.<span class="f">delete</span>(<span class="s">&quot;/&lt;project_id&gt;/tasks/&lt;task_id&gt;&quot;</span>)
+<span class="k">def</span> <span class="f">delete_task</span>(project_id: <span class="t">int</span>, task_id: <span class="t">int</span>):
+    <span class="f">require_project_role</span>(<span class="f">current_user</span>(), project_id, <span class="s">&quot;editor&quot;</span>)
+    <span class="k">if</span> db.<span class="f">execute</span>(<span class="s">&quot;DELETE FROM tasks WHERE id = %s AND project_id = %s&quot;</span>, (task_id, project_id)) == <span class="n">0</span>:
+        <span class="k">raise</span> <span class="f">NotFound</span>(<span class="s">&quot;Không có công việc&quot;</span>)
+    <span class="k">return</span> <span class="k">None</span>, <span class="n">204</span>
+
+
+<span class="k">def</span> <span class="f">get_or_404</span>(project_id: <span class="t">int</span>, task_id: <span class="t">int</span>):
+    row = db.<span class="f">fetch_one</span>(<span class="s">f&quot;SELECT {COLS} FROM tasks WHERE id = %s AND project_id = %s&quot;</span>, (task_id, project_id))
+    <span class="k">if</span> row <span class="k">is</span> <span class="k">None</span>:
+        <span class="k">raise</span> <span class="f">NotFound</span>(<span class="s">&quot;Không có công việc&quot;</span>)
+    <span class="k">return</span> row
+
+
+<span class="k">def</span> <span class="f">require_member</span>(project_id: <span class="t">int</span>, user_id: <span class="t">str</span>):
+    <span class="k">if</span> <span class="k">not</span> db.<span class="f">fetch_one</span>(<span class="s">&quot;SELECT 1 FROM project_members WHERE project_id = %s AND user_id = %s&quot;</span>, (project_id, user_id)):
+        <span class="k">raise</span> <span class="f">NotFound</span>(<span class="s">&quot;Người được giao không thuộc dự án&quot;</span>)</code></pre></div>
+<p><code>current_user()</code> trong <code>core/auth.py</code> đọc <code>router.current_event.raw_event</code> qua <code>user_from_event</code> rồi gọi <code>ensure_user</code> (bài 14). Các route <code>projects.py</code> (tạo dự án + owner trong transaction, mời thành viên theo email), <code>me.py</code>, <code>uploads.py</code>, <code>admin.py</code> viết theo cùng mẫu: phần bài tập ở cuối.</p>
+
+<h2 id="buoc-4-template-ung-dung"><a href="#buoc-4-template-ung-dung" class="anchor" aria-hidden="true">#</a>Bước 4: template ứng dụng</h2>
+<div class="code"><div class="code-h"><span>api/template.yaml (phần khác so với bài 17)</span><button class="copy" type="button">Sao chép</button></div><pre><code>Parameters:
+  Stage: { Type: String, AllowedValues: [dev, prod] }
+  AllowOrigin: { Type: String }
+
+Globals:
+  Function:
+    Runtime: python3.<span class="n">13</span>
+    Architectures: [arm64]
+    MemorySize: <span class="n">1024</span>
+    Timeout: <span class="n">20</span>
+    Tracing: Active
+    Environment:
+      Variables:
+        STAGE: !Ref Stage
+        ALLOW_ORIGIN: !Ref AllowOrigin
+        POWERTOOLS_SERVICE_NAME: qlcv-api
+        POWERTOOLS_METRICS_NAMESPACE: QuanLyCongViec
+        DB_HOST: { <span class="s">&quot;Fn::ImportValue&quot;</span>: !Sub <span class="s">&quot;qlcv-${Stage}-db-host&quot;</span> }
+        DB_NAME: appdb
+        DB_SECRET_ARN: { <span class="s">&quot;Fn::ImportValue&quot;</span>: !Sub <span class="s">&quot;qlcv-${Stage}-db-secret&quot;</span> }
+        JOBS_QUEUE_URL: !Ref JobsQueue
+        UPLOAD_BUCKET: !Ref UploadBucket
+    VpcConfig:
+      SubnetIds: !Split [<span class="s">&quot;,&quot;</span>, { <span class="s">&quot;Fn::ImportValue&quot;</span>: !Sub <span class="s">&quot;qlcv-${Stage}-private-subnets&quot;</span> }]
+      SecurityGroupIds: [{ <span class="s">&quot;Fn::ImportValue&quot;</span>: !Sub <span class="s">&quot;qlcv-${Stage}-lambda-sg&quot;</span> }]</code></pre></div>
+<p>Phần <code>Resources</code> gồm: <code>Api</code> (Cognito authorizer lấy <code>UserPoolArn</code> bằng <code>ImportValue</code>), <code>ApiFunction</code> (route <code>/me</code>, <code>/projects</code>, <code>/projects/{proxy+}</code>, <code>/uploads</code>, <code>/admin/{proxy+}</code>), <code>MigrateFunction</code>, <code>JobsQueue</code> + <code>JobsDLQ</code> + <code>WorkerFunction</code>, <code>RemindersFunction</code> (ScheduleV2), <code>UploadBucket</code> (CORS, block public access, lifecycle), log group có retention, ba alarm và SNS topic. Mỗi phần đã có mẫu ở bài 17, 23, 21.</p>
+<aside class="warn"><p>Lambda trong VPC này không có NAT: gọi được S3 (gateway endpoint) và Secrets Manager (interface endpoint), nhưng <b>không</b> gọi được SQS. Hai cách: thêm interface endpoint cho SQS vào <code>infra.yaml</code>, hoặc để hàm gửi tin nhắn ra hàng đợi nằm ngoài VPC. Bản học tập chọn thêm endpoint <code>sqs</code> (cùng mẫu với <code>SecretsEndpoint</code>). Trigger post confirmation cần gọi API Cognito: đặt nó ngoài VPC và ghi vào DB bằng cách gửi tin qua SQS cho worker, hoặc thêm endpoint / NAT.</p></aside>
+
+<h2 id="buoc-5-test-o-may"><a href="#buoc-5-test-o-may" class="anchor" aria-hidden="true">#</a>Bước 5: test ở máy</h2>
+<div class="code"><div class="code-h"><span>PowerShell (Windows)</span><button class="copy" type="button">Sao chép</button></div><pre><code><span class="k">cd</span> api
+<span class="k">py</span> -<span class="n">3.13</span> -m venv .venv; .\.venv\Scripts\Activate.ps1
+<span class="k">pip</span> install -r requirements-dev.txt
+<span class="k">docker</span> run -d --name pg-test -e POSTGRES_PASSWORD=test -e POSTGRES_DB=test -p <span class="n">5433</span>:<span class="n">5432</span> postgres:<span class="n">17</span>
+pytest --cov=src</code></pre></div>
+<p>Tối thiểu phải có: test phân quyền cho mỗi route (owner / editor / viewer / người ngoài / chưa đăng nhập), test validation, test repository với PostgreSQL thật, test worker xử lý tin trùng.</p>
+
+<h2 id="buoc-6-deploy-migrate-thu"><a href="#buoc-6-deploy-migrate-thu" class="anchor" aria-hidden="true">#</a>Bước 6: deploy, migrate, thử</h2>
+<div class="code"><div class="code-h"><span>PowerShell (Windows)</span><button class="copy" type="button">Sao chép</button></div><pre><code><span class="k">sam</span> build --use-container
+<span class="k">sam</span> deploy --guided --config-env dev        <span class="c"># lần đầu, sau đó: sam deploy --config-env dev</span>
+<span class="k">aws</span> lambda invoke --function-name qlcv-migrate-dev --cli-read-timeout <span class="n">900</span> out.json; Get-Content out.json
+
+$API = <span class="k">aws</span> cloudformation describe-stacks --stack-name qlcv-api-dev `
+  --query <span class="s">&quot;Stacks[0].Outputs[?OutputKey=='ApiUrl'].OutputValue&quot;</span> --output text
+$env:COGNITO_CLIENT_ID = <span class="k">aws</span> cloudformation list-exports --query <span class="s">&quot;Exports[?Name=='qlcv-dev-web-client-id'].Value&quot;</span> --output text
+.\scripts\token.ps1 -Email ban@example.com
+$h = @{ Authorization = $ID_TOKEN }
+Invoke-RestMethod <span class="s">&quot;$API/me&quot;</span> -Headers $h
+$p = Invoke-RestMethod <span class="s">&quot;$API/projects&quot;</span> -Method Post -Headers $h -ContentType <span class="s">&quot;application/json; charset=utf-8&quot;</span> -Body <span class="s">'{&quot;name&quot;:&quot;Dự án đầu tiên&quot;}'</span>
+Invoke-RestMethod <span class="s">&quot;$API/projects/$($p.id)/tasks&quot;</span> -Method Post -Headers $h -ContentType <span class="s">&quot;application/json; charset=utf-8&quot;</span> -Body <span class="s">'{&quot;title&quot;:&quot;Viết tài liệu&quot;,&quot;due_date&quot;:&quot;2025-12-31&quot;}'</span>
+Invoke-RestMethod <span class="s">&quot;$API/projects/$($p.id)/tasks&quot;</span> -Headers $h</code></pre></div>
+<p>Mở đường hầm (<code>tunnel.ps1</code>), xem dữ liệu trong DBeaver, chạy <code>seed.py</code> để có nhiều dữ liệu thử phân trang.</p>
+
+<h2 id="buoc-7-angular"><a href="#buoc-7-angular" class="anchor" aria-hidden="true">#</a>Bước 7: Angular</h2>
+<ol class="steps">
+<li><code>npx @angular/cli new web --routing --style=scss</code>, <code>npm i aws-amplify @aws-amplify/ui-angular</code>.</li>
+<li><code>environment.development.ts</code>: <code>apiUrl</code>, <code>userPoolId</code>, <code>userPoolClientId</code> từ output của stack.</li>
+<li><code>Amplify.configure</code> trong <code>main.ts</code>, màn hình đăng nhập bằng <code>amplify-authenticator</code>.</li>
+<li>Interceptor gắn ID token, interceptor xử lý lỗi (bài 15).</li>
+<li>Màn hình: danh sách dự án (từ <code>/me</code>), chi tiết dự án với danh sách công việc lọc theo trạng thái, form tạo / sửa hiển thị lỗi từng trường, upload đính kèm.</li>
+<li>Ẩn nút sửa / xoá với <code>viewer</code> (nhưng nhớ backend vẫn tự kiểm).</li>
+<li>Deploy lên Amplify Hosting: nối repo, <code>amplify.yml</code> với <code>baseDirectory: web/dist/web/browser</code>, luật rewrite SPA, biến môi trường theo nhánh.</li>
+<li>Cập nhật tham số <code>AllowOrigin</code> của stack API thành domain Amplify Hosting, deploy lại API.</li>
+</ol>
+
+<h2 id="buoc-8-ci-cd-va-moi-truong-prod"><a href="#buoc-8-ci-cd-va-moi-truong-prod" class="anchor" aria-hidden="true">#</a>Bước 8: CI/CD và môi trường prod</h2>
+<ol class="steps">
+<li>OIDC provider và role <code>gha-deploy-dev</code>, <code>gha-deploy-prod</code> (bài 20).</li>
+<li>Workflow: PR chạy test, merge vào <code>main</code> deploy dev + migrate + smoke test, job prod chờ duyệt.</li>
+<li>Deploy <code>infra.yaml</code> với <code>Stage=prod</code> (RDS Multi-AZ, deletion protection), rồi pipeline deploy API prod.</li>
+<li>Bật <code>AutoPublishAlias</code> + canary cho prod.</li>
+</ol>
+
+<h2 id="buoc-9-van-hanh"><a href="#buoc-9-van-hanh" class="anchor" aria-hidden="true">#</a>Bước 9: vận hành</h2>
+<ul>
+<li>Alarm: lỗi Lambda, 5XX API, throttles, DLQ có tin, RDS CPU / kết nối / dung lượng, budget.</li>
+<li>Dashboard CloudWatch cho môi trường prod.</li>
+<li>Ba truy vấn Logs Insights đã lưu.</li>
+<li>Diễn tập: gây lỗi có chủ đích ở dev, tìm nguyên nhân chỉ bằng log và metric, rollback alias.</li>
+</ul>
+
+<h2 id="buoc-10-don-dep"><a href="#buoc-10-don-dep" class="anchor" aria-hidden="true">#</a>Bước 10: dọn dẹp</h2>
+<div class="code"><div class="code-h"><span>PowerShell (Windows)</span><button class="copy" type="button">Sao chép</button></div><pre><code><span class="k">sam</span> delete --stack-name qlcv-api-dev
+<span class="k">aws</span> s3 rm s3://TEN-UPLOAD-BUCKET --recursive        <span class="c"># bucket phải rỗng mới xoá được</span>
+<span class="k">aws</span> cloudformation delete-stack --stack-name qlcv-infra-dev
+<span class="k">aws</span> cloudformation wait stack-delete-complete --stack-name qlcv-infra-dev
+<span class="k">aws</span> rds describe-db-snapshots --query <span class="s">&quot;DBSnapshots[].DBSnapshotIdentifier&quot;</span>   <span class="c"># xoá snapshot cuối nếu không cần</span></code></pre></div>
+<aside class="tip"><p>Xoá stack có hàm trong VPC có thể mất 20 đến 40 phút vì AWS chờ giải phóng network interface. Không cần lo, cứ để chạy.</p></aside>
+
+<h2 id="tu-danh-gia"><a href="#tu-danh-gia" class="anchor" aria-hidden="true">#</a>Tự đánh giá</h2>
+<table>
+<tr><th>Hạng mục</th><th>Đạt khi</th></tr>
+<tr><td>Chức năng</td><td>Mọi API trong bảng tính năng chạy được từ Angular trên Amplify Hosting</td></tr>
+<tr><td>Phân quyền</td><td>Người ngoài nhận 404 với mọi dữ liệu dự án, viewer không sửa được, có test cho từng trường hợp</td></tr>
+<tr><td>Dữ liệu</td><td>Mọi thay đổi schema qua migration, migration chạy tự động trong pipeline</td></tr>
+<tr><td>Đóng gói</td><td>Build từ Windows hoặc CI đều chạy đúng trên Lambda arm64</td></tr>
+<tr><td>Vận hành</td><td>Có alarm, log JSON có requestId, tìm được lỗi trong 5 phút từ một requestId</td></tr>
+<tr><td>Bảo mật</td><td>Qua toàn bộ checklist ở bài 24</td></tr>
+<tr><td>Chi phí</td><td>Biết hoá đơn ước tính, có budget alarm</td></tr>
+</table>
+
+<details class="ex"><summary>Phần tự làm</summary>
+<ol>
+<li><code>routes/projects.py</code>: tạo dự án (transaction thêm owner), danh sách dự án của tôi, mời thành viên theo email (người được mời phải có tài khoản: tra bảng <code>users</code>), đổi vai trò, xoá thành viên (owner cuối cùng không được rời dự án).</li>
+<li><code>routes/uploads.py</code> + bảng <code>attachments</code>: xin URL upload, xác nhận upload (kiểm tra object có tồn tại bằng <code>head_object</code>, kích thước đúng), danh sách đính kèm của công việc với URL tải có hạn.</li>
+<li><code>routes/admin.py</code>: chỉ nhóm <code>admin</code>, thống kê số người dùng, dự án, công việc theo trạng thái trong 30 ngày.</li>
+<li>Worker gửi email nhắc việc (dùng Amazon SES ở sandbox mode, chỉ gửi tới email đã xác minh).</li>
+</ol>
+<details class="sol"><summary>Gợi ý "owner cuối cùng"</summary>
+<div class="code"><div class="code-h"><span>Python</span><button class="copy" type="button">Sao chép</button></div><pre><code><span class="k">def</span> <span class="f">remove_member</span>(user, project_id: <span class="t">int</span>, member_id: <span class="t">str</span>):
+    <span class="f">require_project_role</span>(user, project_id, <span class="s">&quot;owner&quot;</span>)
+    conn = db.<span class="f">get_conn</span>()
+    <span class="k">with</span> conn.<span class="f">transaction</span>():
+        owners = conn.<span class="f">execute</span>(
+            <span class="s">&quot;SELECT user_id FROM project_members WHERE project_id = %s AND role = 'owner' FOR UPDATE&quot;</span>,
+            (project_id,),
+        ).<span class="f">fetchall</span>()
+        <span class="k">if</span> <span class="b">len</span>(owners) == <span class="n">1</span> <span class="k">and</span> <span class="t">str</span>(owners[<span class="n">0</span>][<span class="s">&quot;user_id&quot;</span>]) == member_id:
+            <span class="k">raise</span> <span class="f">Conflict</span>(<span class="s">&quot;Dự án phải còn ít nhất một owner&quot;</span>)
+        n = conn.<span class="f">execute</span>(<span class="s">&quot;DELETE FROM project_members WHERE project_id = %s AND user_id = %s&quot;</span>,
+                         (project_id, member_id)).rowcount
+        <span class="k">if</span> n == <span class="n">0</span>:
+            <span class="k">raise</span> <span class="f">NotFound</span>(<span class="s">&quot;Không có thành viên này&quot;</span>)</code></pre></div>
+<p><code>FOR UPDATE</code> khoá các dòng owner, tránh trường hợp hai owner cùng lúc rời dự án và dự án không còn ai.</p>
+</details>
+</details>
+</div>
   <div class="done-box"><button class="done-btn" type="button" data-slug="du-an">Đánh dấu đã học xong bài này</button></div>
   <nav class="pn"><a class="prev" href="bao-mat.html"><small>Bài trước</small>Bảo mật cho API serverless</a><a class="next" href="vao-du-an.html"><small>Bài tiếp theo</small>Ngày đầu vào dự án Amplify có sẵn</a></nav>
 </article></main>
-  
+  <nav class="toc" aria-label="Trong bài này"><div class="toc-h">Trong bài này</div><a href="#de-bai">Đề bài</a><a href="#cau-truc-repo">Cấu trúc repo</a><a href="#buoc-1-ha-tang-nen">Bước 1: hạ tầng nền</a><a href="#buoc-2-database">Bước 2: database</a><a href="#buoc-3-code-api">Bước 3: code API</a><a href="#buoc-4-template-ung-dung">Bước 4: template ứng dụng</a><a href="#buoc-5-test-o-may">Bước 5: test ở máy</a><a href="#buoc-6-deploy-migrate-thu">Bước 6: deploy, migrate, thử</a><a href="#buoc-7-angular">Bước 7: Angular</a><a href="#buoc-8-ci-cd-va-moi-truong-prod">Bước 8: CI/CD và môi trường prod</a><a href="#buoc-9-van-hanh">Bước 9: vận hành</a><a href="#buoc-10-don-dep">Bước 10: dọn dẹp</a><a href="#tu-danh-gia">Tự đánh giá</a></nav>
 </div>
 </body>
 </html>

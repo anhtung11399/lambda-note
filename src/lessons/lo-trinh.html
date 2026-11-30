@@ -13,10 +13,10 @@
 
 <h2>Kiến trúc dự án của bạn</h2>
 <p>Dự án dùng bộ dịch vụ rất phổ biến của AWS cho ứng dụng web. Hãy nhìn tổng thể trước, rồi đi vào từng mảnh.</p>
-<arch w="920" h="330" caption="Kiến trúc điển hình: Angular trên Amplify Hosting, đăng nhập bằng Cognito, API Gateway kiểm token rồi gọi Lambda Python, Lambda nằm trong VPC để đọc ghi RDS">
-group 10 10 900 310 cloud "AWS Cloud (một region, ví dụ ap-southeast-1 Singapore)"
-group 540 40 360 270 vpc "VPC"
-group 560 70 330 220 private "Private subnet (không ra Internet trực tiếp)"
+<arch w="920" h="350" caption="Kiến trúc điển hình: Angular trên Amplify Hosting, đăng nhập bằng Cognito, API Gateway kiểm token rồi gọi Lambda Python, Lambda nằm trong VPC để đọc ghi RDS">
+group 10 10 900 330 cloud "AWS Cloud (một region, ví dụ ap-southeast-1 Singapore)"
+group 540 40 360 290 vpc "VPC"
+group 560 70 330 240 private "Private subnet (không ra Internet trực tiếp)"
 node user 60 170 user "Người dùng" "trình duyệt"
 node host 170 80 amplify "Amplify Hosting" "file Angular đã build"
 node cog 170 250 cognito "Cognito" "User Pool"

@@ -35,11 +35,141 @@
     <p class="lead">Đo và giảm cold start, chọn memory, provisioned concurrency, SnapStart, giới hạn kết nối RDS, ước tính hoá đơn, những cái bẫy làm tiền tăng vọt.</p>
     <div class="goals"><b>Học xong bài này bạn sẽ:</b><ul><li>Giảm độ trễ API</li><li>Chọn cấu hình memory theo số đo</li><li>Ước tính chi phí hằng tháng</li></ul></div>
   </header>
-  <div class="prose"><p>Bài này đang được viết.</p></div>
+  <div class="prose"><h2 id="do-truoc-khi-toi-uu"><a href="#do-truoc-khi-toi-uu" class="anchor" aria-hidden="true">#</a>Đo trước khi tối ưu</h2>
+<p>Độ trễ người dùng cảm nhận = thời gian mạng + API Gateway + (cold start nếu có) + thời gian handler. Dùng số đo ở bài 21 (Logs Insights trên dòng REPORT, X-Ray) để biết phần nào lớn nhất rồi mới sửa phần đó.</p>
+<table>
+<tr><th>Triệu chứng</th><th>Thủ phạm thường gặp</th></tr>
+<tr><td>p50 nhanh, p99 rất chậm, chậm ở request đầu sau thời gian vắng</td><td>Cold start</td></tr>
+<tr><td>Mọi request đều chậm như nhau</td><td>Truy vấn database, gọi API ngoài, CPU yếu (memory thấp)</td></tr>
+<tr><td>Chậm dần theo thời gian / theo dữ liệu</td><td>Thiếu index, N+1, trả quá nhiều dữ liệu</td></tr>
+<tr><td>Thỉnh thoảng chậm đúng 5, 10 giây</td><td>Timeout mạng rồi thử lại, kết nối DB cũ bị đóng</td></tr>
+</table>
+
+<h2 id="cold-start-hieu-va-giam"><a href="#cold-start-hieu-va-giam" class="anchor" aria-hidden="true">#</a>Cold start: hiểu và giảm</h2>
+<p>Cold start Python gồm: tạo môi trường, tải gói code, khởi động Python, chạy code ngoài handler (import thư viện, tạo client, đọc secret, mở kết nối DB). Phần cuối thường là phần lớn nhất, và là phần bạn kiểm soát được.</p>
+<table>
+<tr><th>Cách</th><th>Hiệu quả</th><th>Chi phí</th></tr>
+<tr><td>Bớt thư viện, bỏ <code>boto3</code> khỏi gói nếu không cần cố định phiên bản</td><td>Vừa</td><td>Không</td></tr>
+<tr><td>Import thư viện nặng (pandas, openpyxl, reportlab) bên trong hàm dùng nó, không ở đầu file</td><td>Lớn với hàm có route ít dùng cần thư viện nặng</td><td>Không</td></tr>
+<tr><td>Tăng memory (thêm CPU cho pha INIT)</td><td>Vừa đến lớn</td><td>Thường gần như không đổi</td></tr>
+<tr><td>Dùng <code>arm64</code></td><td>Nhỏ, rẻ hơn 20%</td><td>Giảm</td></tr>
+<tr><td>Gom route vào ít hàm hơn (bài 7): mỗi hàm được gọi nhiều hơn, ấm hơn</td><td>Vừa</td><td>Không</td></tr>
+<tr><td><b>Provisioned concurrency</b>: giữ sẵn N môi trường đã INIT</td><td>Loại bỏ cold start cho N request đồng thời đầu tiên</td><td>Trả tiền theo giờ dù không dùng</td></tr>
+<tr><td><b>SnapStart</b> cho Python (runtime 3.12 trở lên): chụp ảnh môi trường sau INIT, khôi phục thay vì INIT lại</td><td>Lớn với hàm INIT nặng</td><td>Phí lưu trữ và khôi phục snapshot. Không dùng chung với provisioned concurrency</td></tr>
+</table>
+<div class="code good"><div class="code-h"><span>Python</span><span class="mark good">Đúng / nên làm</span><button class="copy" type="button">Sao chép</button></div><pre><code><span class="k">def</span> <span class="f">export_excel</span>(req):
+    <span class="k">import</span> openpyxl                     <span class="c"># chỉ route xuất Excel mới trả giá import thư viện này</span>
+    wb = openpyxl.<span class="f">Workbook</span>()
+    ...</code></pre></div>
+<aside class="warn"><p><b>SnapStart</b> chụp lại cả trạng thái bộ nhớ. Kết nối database, số ngẫu nhiên, thông tin đăng nhập tạm được tạo lúc INIT sẽ bị dùng lại ở mọi môi trường khôi phục từ snapshot. Với SnapStart: mở kết nối DB lười trong handler (mẫu <code>get_conn()</code> ở bài 10 đã làm đúng), dùng hook <code>@register_after_restore</code> của thư viện <code>snapshot_restore_py</code> để làm mới những thứ cần thiết. Đọc kỹ tài liệu trước khi bật.</p></aside>
+<aside class="tip"><p>Ping hàm mỗi 5 phút bằng EventBridge để "giữ ấm" là mẹo cũ. Nó chỉ giữ ấm <b>một</b> môi trường, request đồng thời thứ hai vẫn cold start. Nếu cold start thật sự là vấn đề, dùng provisioned concurrency hoặc SnapStart.</p></aside>
+
+<h2 id="chon-memory-bang-so-do"><a href="#chon-memory-bang-so-do" class="anchor" aria-hidden="true">#</a>Chọn memory bằng số đo</h2>
+<p>CPU tăng theo memory. Hàm tốn CPU (pydantic, JSON lớn, mã hoá) chạy nhanh hơn rõ khi tăng memory, và vì tiền = thời gian × memory, tổng tiền có khi còn giảm.</p>
+<div class="term sim" role="img" aria-label="Terminal — kết quả minh hoạ"><div class="term-h"><i></i><i></i><i></i><span>Terminal — kết quả minh hoạ</span><b class="term-sim">Mô phỏng</b></div><pre>Memory   Duration p50   Chi phí / 1 triệu request (x86, minh hoạ)
+128 MB   410 ms         0,85 USD
+512 MB    98 ms         0,82 USD
+1024 MB   52 ms         0,87 USD
+1769 MB   38 ms         1,12 USD</pre></div>
+<p>Công cụ <b>AWS Lambda Power Tuning</b> (mã nguồn mở, cài từ Serverless Application Repository) chạy hàm của bạn ở nhiều mức memory và vẽ biểu đồ thời gian và chi phí, chọn điểm cân bằng bằng số liệu. <b>Compute Optimizer</b> cũng gợi ý memory cho hàm đã chạy đủ lâu.</p>
+<p>Với hàm API chủ yếu chờ database (I/O), tăng memory ít tác dụng sau khoảng 512 đến 1024 MB.</p>
+
+<h2 id="nhanh-hon-o-phia-database"><a href="#nhanh-hon-o-phia-database" class="anchor" aria-hidden="true">#</a>Nhanh hơn ở phía database</h2>
+<ul>
+<li>Index đúng cho truy vấn chính, xoá N+1 (bài 12).</li>
+<li>Chỉ <code>SELECT</code> cột cần dùng, phân trang mọi danh sách, không bao giờ trả "tất cả".</li>
+<li>Giữ kết nối giữa các request (bài 10). Mở kết nối mới tốn 20 đến 100 ms vì phải bắt tay TLS và xác thực.</li>
+<li>Đặt Lambda và RDS cùng region. Đọc nhiều hơn ghi rất nhiều thì cân nhắc <b>read replica</b> cho truy vấn báo cáo.</li>
+<li>Cache dữ liệu ít đổi (danh mục, cấu hình) trong biến module có thời hạn, hoặc ElastiCache khi cần chia sẻ giữa các môi trường.</li>
+</ul>
+<div class="code"><div class="code-h"><span>cache đơn giản theo môi trường</span><button class="copy" type="button">Sao chép</button></div><pre><code><span class="k">import</span> time
+
+_cache: <span class="t">dict</span>[<span class="t">str</span>, <span class="t">tuple</span>[<span class="t">float</span>, <span class="t">object</span>]] = {}
+
+
+<span class="k">def</span> <span class="f">cached</span>(key: <span class="t">str</span>, ttl: <span class="t">float</span>, load):
+    hit = _cache.<span class="f">get</span>(key)
+    <span class="k">if</span> hit <span class="k">and</span> hit[<span class="n">0</span>] &gt; time.<span class="f">monotonic</span>():
+        <span class="k">return</span> hit[<span class="n">1</span>]
+    value = <span class="f">load</span>()
+    _cache[key] = (time.<span class="f">monotonic</span>() + ttl, value)
+    <span class="k">return</span> value
+
+
+<span class="k">def</span> <span class="f">categories</span>():
+    <span class="k">return</span> <span class="f">cached</span>(<span class="s">&quot;categories&quot;</span>, <span class="n">300</span>, <span class="k">lambda</span>: db.<span class="f">fetch_all</span>(<span class="s">&quot;SELECT id, name FROM categories ORDER BY name&quot;</span>))</code></pre></div>
+<p>Chỉ cache dữ liệu <b>giống nhau với mọi người dùng</b>. Mỗi môi trường có cache riêng, nên dữ liệu có thể lệch giữa các môi trường tối đa <code>ttl</code> giây.</p>
+
+<h2 id="concurrency-va-bao-ve-database"><a href="#concurrency-va-bao-ve-database" class="anchor" aria-hidden="true">#</a>Concurrency và bảo vệ database</h2>
+<p>Lambda mở rộng rất nhanh, database thì không. Hai cấu hình giữ hệ thống ổn định:</p>
+<ul>
+<li><b>Reserved concurrency</b> trên hàm API: trần số môi trường, cũng là trần số kết nối DB từ hàm đó. Ví dụ RDS cho 100 kết nối, có 3 hàm cùng dùng: đặt 30, 30, 20, chừa 20 cho migration và công cụ.</li>
+<li><b>Throttling của API Gateway</b> (stage hoặc usage plan): giới hạn request mỗi giây, trả 429 thay vì để Lambda và DB quá tải.</li>
+</ul>
+<div class="code"><div class="code-h"><span>template.yaml</span><button class="copy" type="button">Sao chép</button></div><pre><code>  TasksFunction:
+    Properties:
+      ReservedConcurrentExecutions: <span class="n">30</span>
+  TasksApi:
+    Properties:
+      MethodSettings:
+        - ResourcePath: <span class="s">&quot;/*&quot;</span>
+          HttpMethod: <span class="s">&quot;*&quot;</span>
+          ThrottlingRateLimit: <span class="n">100</span>     <span class="c"># request / giây</span>
+          ThrottlingBurstLimit: <span class="n">200</span></code></pre></div>
+
+<h2 id="hoa-don-hang-thang-uoc-tinh"><a href="#hoa-don-hang-thang-uoc-tinh" class="anchor" aria-hidden="true">#</a>Hoá đơn hằng tháng: ước tính</h2>
+<p>Ví dụ một ứng dụng nội bộ cỡ vừa: 2.000 người dùng, 3 triệu request API / tháng, Lambda 1024 MB arm64 chạy trung bình 80 ms. Giá ước tính theo bảng giá công khai, làm tròn, chưa thuế, có thể khác theo region và thời điểm:</p>
+<table>
+<tr><th>Dịch vụ</th><th>Cách tính</th><th>USD / tháng</th></tr>
+<tr><td>Lambda</td><td>3M × 0,08 s × 1 GB = 240.000 GB-s, nằm trong free tier 400.000. Request: 2M × 0,20</td><td>~0,4</td></tr>
+<tr><td>API Gateway REST</td><td>3M × 3,50 / 1M</td><td>~10,5</td></tr>
+<tr><td>Cognito</td><td>Mức Essentials có số người dùng hoạt động hằng tháng miễn phí khá lớn (hàng nghìn tới hàng chục nghìn tuỳ gói), xem bảng giá</td><td>0 đến vài USD</td></tr>
+<tr><td>RDS PostgreSQL <code>db.t4g.small</code> Single-AZ + 50 GB gp3</td><td>Theo giờ + dung lượng</td><td>~30</td></tr>
+<tr><td>RDS Multi-AZ (production)</td><td>Gần gấp đôi</td><td>~60</td></tr>
+<tr><td>RDS Proxy</td><td>2 vCPU tối thiểu</td><td>~22</td></tr>
+<tr><td>NAT Gateway (1 cái)</td><td>Theo giờ + dữ liệu</td><td>~35 trở lên</td></tr>
+<tr><td>VPC interface endpoint (Secrets Manager, 2 AZ)</td><td>Theo giờ mỗi AZ</td><td>~15</td></tr>
+<tr><td>CloudWatch Logs</td><td>Dung lượng ghi + lưu trữ</td><td>~5 đến 20</td></tr>
+<tr><td>Amplify Hosting</td><td>Build phút + dữ liệu phục vụ</td><td>~1 đến 5</td></tr>
+</table>
+<p>Nhận xét: Lambda gần như miễn phí, phần lớn tiền nằm ở <b>RDS, NAT, Proxy, endpoint</b>: những thứ chạy 24/7. Với môi trường dev / staging: dùng instance nhỏ, Single-AZ, tắt RDS ngoài giờ (script stop / start theo lịch), tránh NAT nếu không cần.</p>
+
+<h2 id="nhung-cai-bay-lam-tien-tang-vot"><a href="#nhung-cai-bay-lam-tien-tang-vot" class="anchor" aria-hidden="true">#</a>Những cái bẫy làm tiền tăng vọt</h2>
+<ul>
+<li><b>Vòng lặp vô hạn</b>: hàm xử lý file S3 ghi kết quả lại vào <b>cùng bucket</b> có trigger, tự gọi chính nó mãi mãi. Lambda có cơ chế phát hiện vòng lặp cho một số nguồn, nhưng đừng trông chờ vào nó: ghi sang bucket / prefix khác.</li>
+<li><b>Log quá nhiều</b>: log toàn bộ event / response ở production, không đặt retention.</li>
+<li><b>Thử lại vô hạn</b>: tin nhắn SQS lỗi được giao lại liên tục vì không có DLQ (bài 23).</li>
+<li><b>Frontend gọi API trong vòng lặp</b> (lỗi <code>effect</code> / subscribe không huỷ): hàng triệu request trong vài giờ. Throttling của API Gateway và alarm số request bất thường sẽ cứu bạn.</li>
+<li>Quên xoá RDS, NAT Gateway, bastion sau khi thử nghiệm.</li>
+<li>Provisioned concurrency đặt quá cao ở môi trường dev.</li>
+</ul>
+<aside class="prod"><p>Bật <b>AWS Budgets</b> với cảnh báo ở 50%, 80%, 100% ngân sách, và <b>Cost Anomaly Detection</b> để được báo khi chi phí một dịch vụ tăng bất thường. Gắn tag <code>project</code>, <code>env</code> cho mọi tài nguyên (SAM: <code>Tags</code> ở Globals) để xem chi phí theo dự án trong Cost Explorer.</p></aside>
+
+<div class="quiz"><p class="qq"><b>Câu hỏi nhanh.</b> Hàm API chỉ chờ database, đang ở 1024 MB. Tăng lên 3008 MB có giúp nhanh hơn nhiều không?</p><div class="qo"><button type="button" class="opt">Có, nhanh gấp 3</button><button type="button" class="opt" data-ok>Gần như không, vì thời gian chủ yếu là chờ I/O database, nhưng tiền thì tăng gấp 3</button><button type="button" class="opt">Có, vì database cũng nhanh hơn</button><button type="button" class="opt">Không thể tăng quá 1024 MB</button></div><p class="why" hidden>CPU thêm không giúp gì khi hàm đang chờ mạng. Đo trước khi tăng.</p></div>
+<div class="quiz"><p class="qq"><b>Câu hỏi nhanh.</b> Khoản nào thường lớn nhất trong hoá đơn của hệ thống Lambda + API Gateway + RDS cỡ vừa?</p><div class="qo"><button type="button" class="opt">Lambda</button><button type="button" class="opt">Cognito</button><button type="button" class="opt" data-ok>RDS và các thành phần mạng chạy 24/7 (NAT, Proxy, endpoint)</button><button type="button" class="opt">Amplify Hosting</button></div><p class="why" hidden>Lambda và API Gateway tính theo lượt dùng và thường rẻ. Tài nguyên chạy liên tục mới là phần lớn.</p></div>
+
+<details class="ex"><summary>Đo và tối ưu một API</summary>
+<ol>
+<li>Chạy thử tải nhẹ bằng PowerShell (gọi <code>GET /tasks</code> 200 lần) hoặc công cụ <code>k6</code> / <code>hey</code>.</li>
+<li>Dùng Logs Insights lấy p50, p95, p99, số cold start.</li>
+<li>Thử memory 512, 1024, 1769 MB, ghi lại bảng thời gian và chi phí ước tính.</li>
+<li>Chuyển một import nặng vào trong hàm, đo lại Init Duration.</li>
+</ol>
+<details class="sol"><summary>Vòng gọi đơn giản bằng PowerShell</summary>
+<div class="code"><div class="code-h"><span>PowerShell (Windows)</span><button class="copy" type="button">Sao chép</button></div><pre><code>$h = @{ Authorization = $ID_TOKEN }
+$times = <span class="n">1</span>..<span class="n">200</span> | ForEach-Object {
+  (Measure-Command { Invoke-RestMethod <span class="s">&quot;$API/tasks&quot;</span> -Headers $h | Out-Null }).TotalMilliseconds
+}
+$s = $times | Sort-Object
+<span class="s">&quot;p50={0:N0}ms p95={1:N0}ms p99={2:N0}ms&quot;</span> -f $s[<span class="n">99</span>], $s[<span class="n">189</span>], $s[<span class="n">197</span>]</code></pre></div>
+<p>Số đo từ máy bạn gồm cả độ trễ mạng Việt Nam tới region. So sánh với <code>@duration</code> trong log để tách phần mạng và phần Lambda.</p>
+</details>
+</details>
+</div>
   <div class="done-box"><button class="done-btn" type="button" data-slug="hieu-nang-chi-phi">Đánh dấu đã học xong bài này</button></div>
   <nav class="pn"><a class="prev" href="giam-sat.html"><small>Bài trước</small>Giám sát và gỡ lỗi production</a><a class="next" href="bat-dong-bo.html"><small>Bài tiếp theo</small>Việc chạy nền: SQS, EventBridge, S3, Step Functions</a></nav>
 </article></main>
-  
+  <nav class="toc" aria-label="Trong bài này"><div class="toc-h">Trong bài này</div><a href="#do-truoc-khi-toi-uu">Đo trước khi tối ưu</a><a href="#cold-start-hieu-va-giam">Cold start: hiểu và giảm</a><a href="#chon-memory-bang-so-do">Chọn memory bằng số đo</a><a href="#nhanh-hon-o-phia-database">Nhanh hơn ở phía database</a><a href="#concurrency-va-bao-ve-database">Concurrency và bảo vệ database</a><a href="#hoa-don-hang-thang-uoc-tinh">Hoá đơn hằng tháng: ước tính</a><a href="#nhung-cai-bay-lam-tien-tang-vot">Những cái bẫy làm tiền tăng vọt</a></nav>
 </div>
 </body>
 </html>

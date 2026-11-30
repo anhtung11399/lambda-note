@@ -35,11 +35,295 @@
     <p class="lead">Đưa việc chậm ra khỏi API, SQS + DLQ, xử lý theo lô, việc chạy theo lịch, upload file lên S3 bằng presigned URL, xử lý file sau upload.</p>
     <div class="goals"><b>Học xong bài này bạn sẽ:</b><ul><li>Biết khi nào cần hàng đợi</li><li>Xử lý lỗi một phần trong lô SQS</li><li>Cho Angular upload file thẳng lên S3</li></ul></div>
   </header>
-  <div class="prose"><p>Bài này đang được viết.</p></div>
+  <div class="prose"><h2 id="khi-nao-khong-nen-lam-ngay-trong-api"><a href="#khi-nao-khong-nen-lam-ngay-trong-api" class="anchor" aria-hidden="true">#</a>Khi nào không nên làm ngay trong API</h2>
+<p>API nên trả lời trong vài trăm mili giây. Những việc sau nên chuyển ra chạy nền:</p>
+<ul>
+<li>Lâu hoặc có thể lâu: xuất báo cáo lớn, xử lý ảnh / video, nhập file Excel nghìn dòng.</li>
+<li>Gọi dịch vụ bên ngoài có thể chậm hoặc lỗi: gửi email, SMS, push notification, webhook.</li>
+<li>Không cần kết quả ngay: ghi lịch sử, đồng bộ sang hệ thống khác.</li>
+<li>Chạy theo lịch: nhắc hạn chót mỗi sáng, dọn dữ liệu cũ mỗi đêm.</li>
+</ul>
+<figure class="dg arch"><svg viewBox="0 0 900 250" style="min-width:640px;max-width:900px" role="img" aria-label="Mẫu chung: API nhận yêu cầu, ghi DB, đẩy tin nhắn vào hàng đợi, trả 202 ngay. Worker xử lý sau, lỗi nhiều lần thì vào DLQ"><path d="M86.0 120.0 L174.0 120.0" class="ae" marker-end="url(#ar)"/><path d="M226.0 120.0 L314.0 120.0" class="ae" marker-end="url(#ar)"/><path d="M366.0 120.0 L474.0 120.0" class="ae" marker-end="url(#ar)"/><path d="M526.0 120.0 L634.0 120.0" class="ae" marker-end="url(#ar)"/><path d="M686.0 120.0 L820.0 120.0 L820.0 118.0" class="ae" marker-end="url(#ar)"/><path d="M686.0 120.0 L820.0 120.0 L820.0 154.0" class="ae" marker-end="url(#ar)"/><path d="M500.0 178.0 L500.0 220.0 L634.0 220.0" class="ae ds" marker-end="url(#ar)"/><g class="an an-fe"><rect x="38" y="98" width="44" height="44" rx="9"/><text x="60" y="124.5" text-anchor="middle" class="an-i" style="font-size:13px">NG</text><text x="60" y="158" text-anchor="middle" class="an-l">Angular</text></g><g class="an an-nw"><rect x="178" y="98" width="44" height="44" rx="9"/><text x="200" y="124.5" text-anchor="middle" class="an-i" style="font-size:13px">API</text><text x="200" y="158" text-anchor="middle" class="an-l">API Gateway</text></g><g class="an an-cp"><rect x="318" y="98" width="44" height="44" rx="9"/><text x="340" y="124.5" text-anchor="middle" class="an-i" style="font-size:13px">λ</text><text x="340" y="158" text-anchor="middle" class="an-l">Lambda API</text><text x="340" y="172" text-anchor="middle" class="an-s">trả 202</text></g><g class="an an-ai"><rect x="478" y="98" width="44" height="44" rx="9"/><text x="500" y="124.5" text-anchor="middle" class="an-i" style="font-size:13px">SQS</text><text x="500" y="158" text-anchor="middle" class="an-l">SQS</text><text x="500" y="172" text-anchor="middle" class="an-s">jobs</text></g><g class="an an-cp"><rect x="638" y="98" width="44" height="44" rx="9"/><text x="660" y="124.5" text-anchor="middle" class="an-i" style="font-size:13px">λ</text><text x="660" y="158" text-anchor="middle" class="an-l">Lambda worker</text></g><g class="an an-db"><rect x="798" y="38" width="44" height="44" rx="9"/><text x="820" y="64.5" text-anchor="middle" class="an-i" style="font-size:13px">RDS</text><text x="820" y="98" text-anchor="middle" class="an-l">RDS</text><text x="820" y="112" text-anchor="middle" class="an-s">trạng thái job</text></g><g class="an an-bad"><rect x="638" y="198" width="44" height="44" rx="9"/><text x="660" y="224.5" text-anchor="middle" class="an-i" style="font-size:13px">DLQ</text><text x="660" y="258" text-anchor="middle" class="an-l">DLQ</text><text x="660" y="272" text-anchor="middle" class="an-s">lỗi 5 lần</text></g><g class="an an-ai"><rect x="798" y="158" width="44" height="44" rx="9"/><text x="820" y="184.5" text-anchor="middle" class="an-i" style="font-size:11px">MAIL</text><text x="820" y="218" text-anchor="middle" class="an-l">Email / dịch vụ ngoài</text></g><g class="ae-lb"><rect x="379.8" y="111.0" width="80.4" height="17" rx="4"/><text x="420.0" y="123.5" text-anchor="middle">SendMessage</text></g><g class="ae-lb"><rect x="546.2" y="111.0" width="67.6" height="17" rx="4"/><text x="580.0" y="123.5" text-anchor="middle">lô 10 tin</text></g></svg><figcaption>Mẫu chung: API nhận yêu cầu, ghi DB, đẩy tin nhắn vào hàng đợi, trả 202 ngay. Worker xử lý sau, lỗi nhiều lần thì vào DLQ</figcaption></figure>
+
+<h2 id="sqs-lambda"><a href="#sqs-lambda" class="anchor" aria-hidden="true">#</a>SQS + Lambda</h2>
+<p><b>SQS</b> là hàng đợi tin nhắn có quản lý. Lambda <b>tự kéo</b> tin nhắn theo lô (event source mapping), gọi hàm với một lô, xoá tin nhắn khi hàm thành công.</p>
+<div class="code"><div class="code-h"><span>template.yaml (thêm)</span><button class="copy" type="button">Sao chép</button></div><pre><code>  JobsDLQ:
+    Type: AWS::SQS::Queue
+    Properties:
+      MessageRetentionPeriod: <span class="n">1209600</span>          <span class="c"># giữ 14 ngày để điều tra</span>
+
+  JobsQueue:
+    Type: AWS::SQS::Queue
+    Properties:
+      VisibilityTimeout: <span class="n">180</span>                   <span class="c"># &gt;= 6 lần timeout của worker</span>
+      RedrivePolicy:
+        deadLetterTargetArn: !GetAtt JobsDLQ.Arn
+        maxReceiveCount: <span class="n">5</span>                     <span class="c"># lỗi 5 lần thì chuyển sang DLQ</span>
+
+  JobsWorker:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: !Sub tasks-worker-${Stage}
+      CodeUri: src/
+      Handler: worker.handler
+      Timeout: <span class="n">30</span>
+      ReservedConcurrentExecutions: <span class="n">5</span>          <span class="c"># bảo vệ database và dịch vụ ngoài</span>
+      Policies:
+        - VPCAccessPolicy: {}
+        - AWSSecretsManagerGetSecretValuePolicy: { SecretArn: !Ref DbSecretArn }
+      Events:
+        Jobs:
+          Type: SQS
+          Properties:
+            Queue: !GetAtt JobsQueue.Arn
+            BatchSize: <span class="n">10</span>
+            MaximumBatchingWindowInSeconds: <span class="n">2</span>
+            FunctionResponseTypes: [ReportBatchItemFailures]   <span class="c"># báo lỗi từng tin, không phải cả lô</span>
+
+  <span class="c"># Hàm API cần quyền gửi tin nhắn</span>
+  TasksFunction:
+    Properties:
+      Policies:
+        - SQSSendMessagePolicy: { QueueName: !GetAtt JobsQueue.QueueName }
+      Environment:
+        Variables:
+          JOBS_QUEUE_URL: !Ref JobsQueue</code></pre></div>
+<h3>Phía API: gửi việc và trả 202</h3>
+<div class="code"><div class="code-h"><span>src/routes/reports.py</span><button class="copy" type="button">Sao chép</button></div><pre><code><span class="k">import</span> json
+<span class="k">import</span> os
+<span class="k">import</span> uuid
+
+<span class="k">import</span> boto3
+
+sqs = boto3.<span class="f">client</span>(<span class="s">&quot;sqs&quot;</span>)
+QUEUE_URL = os.environ[<span class="s">&quot;JOBS_QUEUE_URL&quot;</span>]
+
+
+@router.<span class="f">post</span>(<span class="s">&quot;/reports&quot;</span>)
+<span class="k">def</span> <span class="f">request_report</span>(body: ReportRequest):
+    user = <span class="f">current_user</span>()
+    job_id = <span class="t">str</span>(uuid.<span class="f">uuid4</span>())
+    db.<span class="f">execute</span>(
+        <span class="s">&quot;INSERT INTO jobs (id, owner_id, kind, status, params) VALUES (%s, %s, 'report', 'queued', %s)&quot;</span>,
+        (job_id, user.sub, json.<span class="f">dumps</span>(body.<span class="f">model_dump</span>(mode=<span class="s">&quot;json&quot;</span>))),
+    )
+    sqs.<span class="f">send_message</span>(QueueUrl=QUEUE_URL, MessageBody=json.<span class="f">dumps</span>({<span class="s">&quot;job_id&quot;</span>: job_id, <span class="s">&quot;kind&quot;</span>: <span class="s">&quot;report&quot;</span>}))
+    <span class="k">return</span> {<span class="s">&quot;jobId&quot;</span>: job_id, <span class="s">&quot;status&quot;</span>: <span class="s">&quot;queued&quot;</span>}, <span class="n">202</span>
+
+
+@router.<span class="f">get</span>(<span class="s">&quot;/jobs/&lt;job_id&gt;&quot;</span>)
+<span class="k">def</span> <span class="f">job_status</span>(job_id: <span class="t">str</span>):
+    job = db.<span class="f">fetch_one</span>(<span class="s">&quot;SELECT id, status, result_url, error FROM jobs WHERE id = %s AND owner_id = %s&quot;</span>,
+                       (job_id, <span class="f">current_user</span>().sub))
+    <span class="k">if</span> <span class="k">not</span> job:
+        <span class="k">raise</span> <span class="f">NotFoundError</span>(<span class="s">&quot;Không có job&quot;</span>)
+    <span class="k">return</span> job</code></pre></div>
+<p>Angular nhận <code>202</code> với <code>jobId</code>, hiển thị "đang xử lý", hỏi lại <code>GET /jobs/{id}</code> mỗi vài giây tới khi <code>status</code> là <code>done</code> hoặc <code>failed</code>.</p>
+<aside class="warn"><p>Hàm API trong VPC gọi SQS cần NAT Gateway hoặc VPC endpoint <code>com.amazonaws.ap-southeast-1.sqs</code>, nếu không sẽ treo tới timeout (bài 9).</p></aside>
+
+<h3>Phía worker: xử lý từng tin, báo lỗi từng phần</h3>
+<p>Nếu một lô 10 tin có 1 tin lỗi mà hàm ném exception, <b>cả 10 tin</b> được giao lại, 9 tin đã xong bị làm lại. Powertools Batch giải quyết: chỉ báo lại những tin lỗi.</p>
+<div class="code"><div class="code-h"><span>src/worker.py</span><button class="copy" type="button">Sao chép</button></div><pre><code><span class="k">import</span> json
+
+<span class="k">from</span> aws_lambda_powertools <span class="k">import</span> Logger
+<span class="k">from</span> aws_lambda_powertools.utilities.batch <span class="k">import</span> BatchProcessor, EventType, process_partial_response
+<span class="k">from</span> aws_lambda_powertools.utilities.data_classes.sqs_event <span class="k">import</span> SQSRecord
+
+<span class="k">import</span> db
+<span class="k">from</span> services <span class="k">import</span> reports
+
+logger = <span class="f">Logger</span>()
+processor = <span class="f">BatchProcessor</span>(event_type=EventType.SQS)
+
+
+<span class="k">def</span> <span class="f">record_handler</span>(record: SQSRecord):
+    msg = json.<span class="f">loads</span>(record.body)
+    job_id = msg[<span class="s">&quot;job_id&quot;</span>]
+    <span class="c"># Idempotent: tin nhắn có thể được giao hơn một lần. Chỉ nhận job chưa xong</span>
+    <span class="c"># ('queued', hoặc 'running' khi lần trước bị ngắt giữa chừng). Job 'done' / 'failed' thì bỏ qua</span>
+    claimed = db.<span class="f">fetch_one</span>(
+        <span class="s">&quot;UPDATE jobs SET status = 'running', started_at = now() &quot;</span>
+        <span class="s">&quot;WHERE id = %s AND status IN ('queued', 'running') RETURNING id, params&quot;</span>,
+        (job_id,),
+    )
+    <span class="k">if</span> <span class="k">not</span> claimed:
+        logger.<span class="f">info</span>(<span class="s">&quot;Job %s đã xử lý xong trước đó, bỏ qua&quot;</span>, job_id)
+        <span class="k">return</span>
+    <span class="k">try</span>:
+        url = reports.<span class="f">build</span>(job_id, claimed[<span class="s">&quot;params&quot;</span>])
+        db.<span class="f">execute</span>(<span class="s">&quot;UPDATE jobs SET status = 'done', result_url = %s, finished_at = now() WHERE id = %s&quot;</span>, (url, job_id))
+    <span class="k">except</span> reports.BadInput <span class="k">as</span> e:
+        <span class="c"># Lỗi do dữ liệu: thử lại cũng vô ích, đánh dấu thất bại và KHÔNG ném lại</span>
+        db.<span class="f">execute</span>(<span class="s">&quot;UPDATE jobs SET status = 'failed', error = %s WHERE id = %s&quot;</span>, (<span class="t">str</span>(e), job_id))
+    <span class="c"># Lỗi khác (mạng, DB tạm thời): để exception bay ra, tin nhắn sẽ được giao lại</span>
+
+
+@logger.inject_lambda_context
+<span class="k">def</span> <span class="f">handler</span>(event, context):
+    <span class="k">return</span> <span class="f">process_partial_response</span>(event=event, record_handler=record_handler, processor=processor, context=context)</code></pre></div>
+<table>
+<tr><th>Cấu hình</th><th>Vì sao</th></tr>
+<tr><td><code>VisibilityTimeout</code> ≥ 6 × timeout hàm</td><td>Trong lúc hàm xử lý, tin nhắn bị ẩn. Ẩn quá ngắn thì tin hiện lại và bị xử lý song song lần nữa</td></tr>
+<tr><td><code>maxReceiveCount</code> + DLQ</td><td>Tin nhắn "độc" (luôn lỗi) không bị thử lại vô hạn, không chặn hàng đợi, giữ lại để điều tra</td></tr>
+<tr><td><code>ReportBatchItemFailures</code></td><td>Chỉ thử lại tin lỗi</td></tr>
+<tr><td><code>ReservedConcurrentExecutions</code> / <code>MaximumConcurrency</code></td><td>Giới hạn số worker song song, bảo vệ database và dịch vụ ngoài</td></tr>
+</table>
+<h3>Xử lý tin nhắn trong DLQ</h3>
+<div class="code"><div class="code-h"><span>PowerShell (Windows)</span><button class="copy" type="button">Sao chép</button></div><pre><code><span class="k">aws</span> sqs get-queue-attributes --queue-url $DLQ_URL --attribute-names ApproximateNumberOfMessages
+<span class="k">aws</span> sqs receive-message --queue-url $DLQ_URL --max-number-of-messages <span class="n">5</span> --attribute-names All
+<span class="c"># Sau khi sửa lỗi: chuyển tin từ DLQ về hàng đợi chính (DLQ redrive)</span>
+<span class="k">aws</span> sqs start-message-move-task --source-arn $DLQ_ARN --destination-arn $QUEUE_ARN</code></pre></div>
+<p>Đặt alarm khi DLQ có tin nhắn (<code>ApproximateNumberOfMessagesVisible</code> &gt; 0) và khi hàng đợi chính bị ứ (<code>ApproximateAgeOfOldestMessage</code> lớn).</p>
+
+<h2 id="viec-chay-theo-lich-eventbridge-scheduler"><a href="#viec-chay-theo-lich-eventbridge-scheduler" class="anchor" aria-hidden="true">#</a>Việc chạy theo lịch: EventBridge Scheduler</h2>
+<div class="code"><div class="code-h"><span>template.yaml (thêm)</span><button class="copy" type="button">Sao chép</button></div><pre><code>  DueReminderFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: src/
+      Handler: reminders.handler
+      Timeout: <span class="n">120</span>
+      Policies:
+        - VPCAccessPolicy: {}
+        - AWSSecretsManagerGetSecretValuePolicy: { SecretArn: !Ref DbSecretArn }
+        - SQSSendMessagePolicy: { QueueName: !GetAtt JobsQueue.QueueName }
+      Events:
+        Morning:
+          Type: ScheduleV2
+          Properties:
+            ScheduleExpression: <span class="s">&quot;cron(0 8 * * ? *)&quot;</span>          <span class="c"># 8 giờ sáng mỗi ngày</span>
+            ScheduleExpressionTimezone: Asia/Ho_Chi_Minh      <span class="c"># theo giờ Việt Nam, không phải UTC</span>
+            State: !If [IsProd, ENABLED, DISABLED]</code></pre></div>
+<div class="code"><div class="code-h"><span>src/reminders.py</span><button class="copy" type="button">Sao chép</button></div><pre><code><span class="k">import</span> json
+<span class="k">import</span> os
+
+<span class="k">import</span> boto3
+
+<span class="k">import</span> db
+
+sqs = boto3.<span class="f">client</span>(<span class="s">&quot;sqs&quot;</span>)
+
+
+<span class="k">def</span> <span class="f">handler</span>(event, context):
+    rows = db.<span class="f">fetch_all</span>(
+        <span class="s">&quot;&quot;&quot;SELECT id, owner_id, title FROM tasks
+           WHERE status &lt;&gt; 'done' AND due_date = (now() AT TIME ZONE 'Asia/Ho_Chi_Minh')::date + 1
+             AND reminder_sent_at IS NULL
+           LIMIT 1000&quot;&quot;&quot;</span>
+    )
+    <span class="c"># Không gửi email ở đây: đẩy vào hàng đợi, worker gửi từng cái, lỗi thì thử lại riêng</span>
+    <span class="k">for</span> i <span class="k">in</span> <span class="b">range</span>(<span class="n">0</span>, <span class="b">len</span>(rows), <span class="n">10</span>):
+        batch = rows[i:i + <span class="n">10</span>]
+        sqs.<span class="f">send_message_batch</span>(
+            QueueUrl=os.environ[<span class="s">&quot;JOBS_QUEUE_URL&quot;</span>],
+            Entries=[{<span class="s">&quot;Id&quot;</span>: <span class="t">str</span>(r[<span class="s">&quot;id&quot;</span>]), <span class="s">&quot;MessageBody&quot;</span>: json.<span class="f">dumps</span>({<span class="s">&quot;kind&quot;</span>: <span class="s">&quot;remind&quot;</span>, <span class="s">&quot;task_id&quot;</span>: r[<span class="s">&quot;id&quot;</span>]})} <span class="k">for</span> r <span class="k">in</span> batch],
+        )
+    <span class="k">return</span> {<span class="s">&quot;queued&quot;</span>: <span class="b">len</span>(rows)}</code></pre></div>
+<aside class="tip"><p>Biểu thức cron của AWS có 6 trường (phút giờ ngày tháng thứ năm) và phải dùng <code>?</code> cho một trong hai trường ngày-trong-tháng / thứ. <code>rate(15 minutes)</code> cho việc lặp đều. Scheduler nhận múi giờ, còn kiểu "Schedule" cũ của EventBridge rules chỉ chạy theo UTC.</p></aside>
+
+<h2 id="upload-file-presigned-url-thang-len-s3"><a href="#upload-file-presigned-url-thang-len-s3" class="anchor" aria-hidden="true">#</a>Upload file: presigned URL thẳng lên S3</h2>
+<p>Không upload file qua API Gateway + Lambda (giới hạn 6 MB, tốn tiền, chậm). Lambda chỉ cấp một <b>URL có chữ ký</b>, Angular PUT file thẳng lên S3.</p>
+<figure class="dg"><svg viewBox="0 0 500 400" style="min-width:500px;max-width:500px" role="img" aria-label="Upload trực tiếp lên S3"><line x1="80" y1="66" x2="80" y2="390" class="lf"/><g class="nd fe"><rect x="20" y="10" width="120" height="54" rx="10"/><text x="80" y="42" class="tt" text-anchor="middle">Angular</text></g><line x1="250" y1="66" x2="250" y2="390" class="lf"/><g class="nd go"><rect x="190" y="10" width="120" height="54" rx="10"/><text x="250" y="42" class="tt" text-anchor="middle">Lambda API</text></g><line x1="420" y1="66" x2="420" y2="390" class="lf"/><g class="nd db"><rect x="360" y="10" width="120" height="54" rx="10"/><text x="420" y="42" class="tt" text-anchor="middle">S3</text></g><line x1="80" y1="106" x2="246" y2="106" class="ln" marker-end="url(#ar)"/><text x="165" y="67" class="tl" text-anchor="middle">POST /uploads</text><text x="165" y="83" class="tl" text-anchor="middle">{fileName,</text><text x="165" y="99" class="tl" text-anchor="middle">contentType, size}</text><rect x="85.11999999999998" y="136" width="329.76000000000005" height="28" rx="6" class="nt"/><text x="250" y="154" class="tn" text-anchor="middle">kiểm quyền, kiểu file, kích thước, tạo key</text><line x1="250" y1="206" x2="84" y2="206" class="ln ds" marker-end="url(#ar)"/><text x="165" y="183" class="tl" text-anchor="middle">uploadUrl (hạn 5</text><text x="165" y="199" class="tl" text-anchor="middle">phút), key</text><line x1="80" y1="248" x2="416" y2="248" class="ln" marker-end="url(#ar)"/><text x="250" y="241" class="tl" text-anchor="middle">PUT uploadUrl + nội dung file</text><line x1="420" y1="290" x2="84" y2="290" class="ln ds" marker-end="url(#ar)"/><text x="250" y="283" class="tl" text-anchor="middle">200</text><line x1="80" y1="348" x2="246" y2="348" class="ln" marker-end="url(#ar)"/><text x="165" y="309" class="tl" text-anchor="middle">POST</text><text x="165" y="325" class="tl" text-anchor="middle">/tasks/42/attachments</text><text x="165" y="341" class="tl" text-anchor="middle">{key}</text></svg><figcaption>Upload trực tiếp lên S3</figcaption></figure>
+<div class="code"><div class="code-h"><span>src/services/upload.py</span><button class="copy" type="button">Sao chép</button></div><pre><code><span class="k">import</span> os
+<span class="k">import</span> re
+<span class="k">import</span> uuid
+
+<span class="k">import</span> boto3
+<span class="k">from</span> botocore.config <span class="k">import</span> Config
+
+s3 = boto3.<span class="f">client</span>(<span class="s">&quot;s3&quot;</span>, config=<span class="f">Config</span>(signature_version=<span class="s">&quot;s3v4&quot;</span>, s3={<span class="s">&quot;addressing_style&quot;</span>: <span class="s">&quot;virtual&quot;</span>}))
+BUCKET = os.environ.<span class="f">get</span>(<span class="s">&quot;UPLOAD_BUCKET&quot;</span>, <span class="s">&quot;&quot;</span>)
+ALLOWED = {<span class="s">&quot;image/png&quot;</span>: <span class="s">&quot;png&quot;</span>, <span class="s">&quot;image/jpeg&quot;</span>: <span class="s">&quot;jpg&quot;</span>, <span class="s">&quot;application/pdf&quot;</span>: <span class="s">&quot;pdf&quot;</span>,
+           <span class="s">&quot;application/vnd.openxmlformats-officedocument.spreadsheetml.sheet&quot;</span>: <span class="s">&quot;xlsx&quot;</span>}
+MAX_BYTES = <span class="n">20</span> * <span class="n">1024</span> * <span class="n">1024</span>
+
+
+<span class="k">def</span> <span class="f">presign_put</span>(bucket: <span class="t">str</span>, key: <span class="t">str</span>, content_type: <span class="t">str</span>, expires: <span class="t">int</span> = <span class="n">300</span>) -&gt; <span class="t">str</span>:
+    <span class="k">return</span> s3.<span class="f">generate_presigned_url</span>(
+        <span class="s">&quot;put_object&quot;</span>,
+        Params={<span class="s">&quot;Bucket&quot;</span>: bucket, <span class="s">&quot;Key&quot;</span>: key, <span class="s">&quot;ContentType&quot;</span>: content_type},
+        ExpiresIn=expires,
+    )
+
+
+<span class="k">def</span> <span class="f">create_upload</span>(user_sub: <span class="t">str</span>, file_name: <span class="t">str</span>, content_type: <span class="t">str</span>, size: <span class="t">int</span>) -&gt; <span class="t">dict</span>:
+    <span class="k">if</span> content_type <span class="k">not</span> <span class="k">in</span> ALLOWED:
+        <span class="k">raise</span> <span class="f">ValueError</span>(<span class="s">&quot;Loại file không được phép&quot;</span>)
+    <span class="k">if</span> size &gt; MAX_BYTES:
+        <span class="k">raise</span> <span class="f">ValueError</span>(<span class="s">&quot;File quá 20 MB&quot;</span>)
+    safe = re.<span class="f">sub</span>(<span class="s">r&quot;[^A-Za-z0-9._-]&quot;</span>, <span class="s">&quot;_&quot;</span>, file_name)[:<span class="n">80</span>]
+    key = <span class="s">f&quot;incoming/{user_sub}/{uuid.uuid4()}/{safe}&quot;</span>          <span class="c"># key do server quyết định, không tin tên từ client</span>
+    <span class="k">return</span> {<span class="s">&quot;key&quot;</span>: key, <span class="s">&quot;uploadUrl&quot;</span>: <span class="f">presign_put</span>(BUCKET, key, content_type)}</code></pre></div>
+<div class="code"><div class="code-h"><span>Angular: upload bằng URL đã ký</span><button class="copy" type="button">Sao chép</button></div><pre><code><span class="k">async</span> <span class="f">upload</span>(file: File) {
+  <span class="k">const</span> { uploadUrl, key } = <span class="k">await</span> <span class="f">firstValueFrom</span>(
+    <span class="k">this</span>.http.post&lt;{ uploadUrl: <span class="t">string</span>; key: <span class="t">string</span> }&gt;(<span class="s">`${api}/uploads`</span>, { fileName: file.name, contentType: file.<span class="k">type</span>, size: file.size }),
+  );
+  <span class="c">// Không gắn Authorization: URL đã chứa chữ ký. Content-Type phải khớp lúc ký</span>
+  <span class="k">await</span> <span class="b">fetch</span>(uploadUrl, { method: <span class="s">'PUT'</span>, body: file, headers: { <span class="s">'Content-Type'</span>: file.<span class="k">type</span> } });
+  <span class="k">return</span> key;
+}</code></pre></div>
+<p>Bucket cần cấu hình <b>CORS</b> cho phép <code>PUT</code> từ domain Angular, bật <b>Block Public Access</b>, và lifecycle rule xoá file trong <code>incoming/</code> sau vài ngày nếu không được xác nhận. Tải file về cũng dùng cách tương tự với <code>get_object</code>.</p>
+
+<h3>Xử lý file sau khi upload</h3>
+<div class="code"><div class="code-h"><span>template.yaml (thêm)</span><button class="copy" type="button">Sao chép</button></div><pre><code>  ProcessUpload:
+    Type: AWS::Serverless::Function
+    Properties:
+      Handler: on_upload.handler
+      CodeUri: src/
+      Policies:
+        - S3ReadPolicy: { BucketName: !Ref UploadBucketName }
+        - S3CrudPolicy: { BucketName: !Ref ProcessedBucketName }   <span class="c"># ghi sang bucket KHÁC, tránh vòng lặp</span>
+      Events:
+        NewFile:
+          Type: S3
+          Properties:
+            Bucket: !Ref UploadBucket
+            Events: s3:ObjectCreated:*
+            Filter: { S3Key: { Rules: [{ Name: prefix, Value: incoming/ }] } }</code></pre></div>
+<div class="code"><div class="code-h"><span>src/on_upload.py</span><button class="copy" type="button">Sao chép</button></div><pre><code><span class="k">from</span> urllib.parse <span class="k">import</span> unquote_plus
+
+
+<span class="k">def</span> <span class="f">handler</span>(event, context):
+    <span class="k">for</span> rec <span class="k">in</span> event[<span class="s">&quot;Records&quot;</span>]:
+        bucket = rec[<span class="s">&quot;s3&quot;</span>][<span class="s">&quot;bucket&quot;</span>][<span class="s">&quot;name&quot;</span>]
+        key = <span class="f">unquote_plus</span>(rec[<span class="s">&quot;s3&quot;</span>][<span class="s">&quot;object&quot;</span>][<span class="s">&quot;key&quot;</span>])     <span class="c"># key trong event được mã hoá URL (dấu cách thành +)</span>
+        size = rec[<span class="s">&quot;s3&quot;</span>][<span class="s">&quot;object&quot;</span>][<span class="s">&quot;size&quot;</span>]
+        <span class="c"># kiểm tra lại kiểu file thật (đọc vài byte đầu), tạo ảnh thu nhỏ, quét virus, nhập dữ liệu Excel...</span></code></pre></div>
+
+<h2 id="step-functions-quy-trinh-nhieu-buoc"><a href="#step-functions-quy-trinh-nhieu-buoc" class="anchor" aria-hidden="true">#</a>Step Functions: quy trình nhiều bước</h2>
+<p>Khi một việc gồm nhiều bước có rẽ nhánh, chờ đợi, thử lại khác nhau (duyệt đơn: kiểm tra, chờ người duyệt tối đa 3 ngày, gửi thông báo, cập nhật hệ thống khác), đừng nhồi vào một hàm hay chuỗi hàng đợi. <b>Step Functions</b> mô tả quy trình thành máy trạng thái, mỗi bước là một Lambda hoặc lời gọi dịch vụ AWS, có giao diện xem từng lần chạy đang ở bước nào và lỗi ở đâu. Với phần lớn dự án CRUD, SQS + Lambda là đủ.</p>
+
+<div class="quiz"><p class="qq"><b>Câu hỏi nhanh.</b> Worker nhận lô 10 tin nhắn, tin thứ 7 lỗi và hàm ném exception (không dùng ReportBatchItemFailures). Chuyện gì xảy ra?</p><div class="qo"><button type="button" class="opt">Chỉ tin thứ 7 được giao lại</button><button type="button" class="opt" data-ok>Cả 10 tin được giao lại, 9 tin đã xử lý sẽ bị xử lý lần nữa</button><button type="button" class="opt">Tin thứ 7 vào DLQ ngay</button><button type="button" class="opt">9 tin thành công bị xoá, tin 7 mất</button></div><p class="why" hidden>Không báo lỗi từng phần thì Lambda coi cả lô thất bại. Vì vậy worker phải idempotent và nên dùng partial batch response.</p></div>
+<div class="quiz"><p class="qq"><b>Câu hỏi nhanh.</b> Hàm xử lý ảnh nhận sự kiện S3 từ bucket A và ghi ảnh thu nhỏ vào cùng bucket A, cùng prefix. Rủi ro?</p><div class="qo"><button type="button" class="opt" data-ok>Vòng lặp vô hạn: ảnh mới lại kích hoạt hàm, hoá đơn tăng vọt</button><button type="button" class="opt">Không có rủi ro</button><button type="button" class="opt">S3 từ chối ghi</button><button type="button" class="opt">Ảnh bị mất</button></div><p class="why" hidden>Ghi sang bucket khác hoặc prefix không có trigger.</p></div>
+
+<details class="ex"><summary>Xuất báo cáo Excel chạy nền</summary>
+<p>Xây luồng: <code>POST /reports</code> trả 202, worker truy vấn công việc của người dùng, tạo file Excel bằng <code>openpyxl</code>, upload lên S3, cập nhật job với presigned URL tải về (hạn 1 giờ). Angular hỏi trạng thái mỗi 2 giây, xong thì hiện nút tải. Thử cho worker lỗi giả 3 lần liên tiếp với một job để xem tin nhắn vào DLQ.</p>
+<details class="sol"><summary>Gợi ý phần tạo file</summary>
+<div class="code"><div class="code-h"><span>Python</span><button class="copy" type="button">Sao chép</button></div><pre><code><span class="k">import</span> io
+
+<span class="k">import</span> boto3
+
+
+<span class="k">def</span> <span class="f">build</span>(job_id: <span class="t">str</span>, params: <span class="t">dict</span>) -&gt; <span class="t">str</span>:
+    <span class="k">from</span> openpyxl <span class="k">import</span> Workbook          <span class="c"># import trong hàm: không làm chậm cold start của API</span>
+    rows = db.<span class="f">fetch_all</span>(<span class="s">&quot;SELECT id, title, status, due_date FROM tasks WHERE owner_id = %s ORDER BY id&quot;</span>, (params[<span class="s">&quot;owner&quot;</span>],))
+    wb = <span class="f">Workbook</span>()
+    ws = wb.active
+    ws.<span class="f">append</span>([<span class="s">&quot;ID&quot;</span>, <span class="s">&quot;Tiêu đề&quot;</span>, <span class="s">&quot;Trạng thái&quot;</span>, <span class="s">&quot;Hạn&quot;</span>])
+    <span class="k">for</span> r <span class="k">in</span> rows:
+        ws.<span class="f">append</span>([r[<span class="s">&quot;id&quot;</span>], r[<span class="s">&quot;title&quot;</span>], r[<span class="s">&quot;status&quot;</span>], r[<span class="s">&quot;due_date&quot;</span>]])
+    buf = io.<span class="f">BytesIO</span>()
+    wb.<span class="f">save</span>(buf)
+    key = <span class="s">f&quot;reports/{job_id}.xlsx&quot;</span>
+    s3.<span class="f">put_object</span>(Bucket=REPORT_BUCKET, Key=key, Body=buf.<span class="f">getvalue</span>(),
+                  ContentType=<span class="s">&quot;application/vnd.openxmlformats-officedocument.spreadsheetml.sheet&quot;</span>)
+    <span class="k">return</span> s3.<span class="f">generate_presigned_url</span>(<span class="s">&quot;get_object&quot;</span>, Params={<span class="s">&quot;Bucket&quot;</span>: REPORT_BUCKET, <span class="s">&quot;Key&quot;</span>: key}, ExpiresIn=<span class="n">3600</span>)</code></pre></div>
+</details>
+</details>
+</div>
   <div class="done-box"><button class="done-btn" type="button" data-slug="bat-dong-bo">Đánh dấu đã học xong bài này</button></div>
   <nav class="pn"><a class="prev" href="hieu-nang-chi-phi.html"><small>Bài trước</small>Hiệu năng và chi phí</a><a class="next" href="bao-mat.html"><small>Bài tiếp theo</small>Bảo mật cho API serverless</a></nav>
 </article></main>
-  
+  <nav class="toc" aria-label="Trong bài này"><div class="toc-h">Trong bài này</div><a href="#khi-nao-khong-nen-lam-ngay-trong-api">Khi nào không nên làm ngay trong API</a><a href="#sqs-lambda">SQS + Lambda</a><a href="#viec-chay-theo-lich-eventbridge-scheduler">Việc chạy theo lịch: EventBridge Scheduler</a><a href="#upload-file-presigned-url-thang-len-s3">Upload file: presigned URL thẳng lên S3</a><a href="#step-functions-quy-trinh-nhieu-buoc">Step Functions: quy trình nhiều bước</a></nav>
 </div>
 </body>
 </html>

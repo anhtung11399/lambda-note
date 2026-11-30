@@ -1,0 +1,146 @@
+<h2>Ai chịu trách nhiệm phần nào</h2>
+<p>Với Lambda, AWS lo bảo mật của máy chủ, hệ điều hành, runtime. Bạn lo phần còn lại: <b>code, quyền IAM, cấu hình, dữ liệu</b>. Phần lớn sự cố bảo mật của hệ thống serverless đến từ quyền quá rộng, kiểm tra quyền thiếu trong code, và bí mật bị lộ.</p>
+<table>
+<tr><th>Lớp</th><th>Mối nguy</th><th>Phòng thủ</th></tr>
+<tr><td>Đầu vào</td><td>SQL injection, dữ liệu sai làm sập hàm, file độc</td><td>Tham số hoá SQL, pydantic, kiểm tra kiểu và kích thước file</td></tr>
+<tr><td>Xác thực</td><td>Route quên gắn authorizer, token giả</td><td>Authorizer mặc định cho cả API, test 401</td></tr>
+<tr><td>Phân quyền</td><td>Xem / sửa dữ liệu người khác (BOLA / IDOR)</td><td>Điều kiện sở hữu trong mọi truy vấn (bài {{n:phan-quyen-api}})</td></tr>
+<tr><td>Quyền IAM</td><td>Hàm bị chiếm quyền thì làm được mọi thứ</td><td>Quyền tối thiểu cho từng hàm</td></tr>
+<tr><td>Bí mật</td><td>Mật khẩu trong code, trong Git, trong log</td><td>Secrets Manager, không log dữ liệu nhạy cảm</td></tr>
+<tr><td>Lạm dụng</td><td>Gọi API ồ ạt, dò mật khẩu</td><td>Throttling, WAF, giới hạn ở Cognito</td></tr>
+<tr><td>Thư viện</td><td>Thư viện có lỗ hổng đã biết</td><td>Cố định phiên bản, quét định kỳ</td></tr>
+</table>
+
+<h2>IAM: quyền tối thiểu</h2>
+<pre lang="yaml" mark="bad">
+Policies:
+  - AmazonS3FullAccess          # toàn quyền MỌI bucket trong tài khoản
+  - AmazonRDSFullAccess
+  - Statement:
+      - Effect: Allow
+        Action: "*"
+        Resource: "*"
+</pre>
+<pre lang="yaml" mark="good">
+Policies:
+  - VPCAccessPolicy: {}
+  - AWSSecretsManagerGetSecretValuePolicy: { SecretArn: !Ref DbSecretArn }    # đúng một secret
+  - S3CrudPolicy: { BucketName: !Ref UploadBucketName }                         # đúng một bucket
+  - SQSSendMessagePolicy: { QueueName: !GetAtt JobsQueue.QueueName }            # chỉ gửi, đúng một hàng đợi
+  - Statement:
+      - Effect: Allow
+        Action: [cognito-idp:AdminAddUserToGroup]
+        Resource: !Ref UserPoolArn
+</pre>
+<ul>
+<li>Mỗi hàm một role riêng (SAM tự làm khi bạn khai báo <code>Policies</code> theo từng hàm).</li>
+<li>Hàm chỉ đọc thì chỉ có quyền đọc. Hàm worker không cần quyền của hàm API.</li>
+<li><b>IAM Access Analyzer</b> có thể sinh policy dựa trên những gì hàm thật sự đã gọi trong CloudTrail, dùng để thu hẹp policy cũ.</li>
+<li>Quyền của developer trên production: chỉ đọc. Thay đổi production đi qua pipeline.</li>
+</ul>
+
+<h2>Bí mật</h2>
+<ul>
+<li>Mật khẩu DB, khoá API bên thứ ba: <b>Secrets Manager</b> (hoặc SSM Parameter Store SecureString). Hàm nhận ARN qua biến môi trường, đọc lúc chạy có cache.</li>
+<li>Không đặt bí mật vào biến môi trường dạng chữ thường: ai có quyền xem cấu hình hàm (<code>lambda:GetFunctionConfiguration</code>) đều đọc được.</li>
+<li>Không commit <code>.env</code>, <code>env.local.json</code>, file khoá <code>.pem</code>. Thêm vào <code>.gitignore</code> ngay từ đầu, bật <b>secret scanning</b> của GitHub.</li>
+<li>Lộ bí mật rồi: <b>xoay vòng ngay</b> (đổi mật khẩu / thu hồi key), sau đó mới xoá khỏi Git. Xoá commit không thu hồi được thứ đã lộ.</li>
+</ul>
+
+<h2>Đầu vào: không tin bất cứ thứ gì từ request</h2>
+<table>
+<tr><th>Nguy cơ</th><th>Phòng thủ</th></tr>
+<tr><td>SQL injection</td><td>Luôn truyền tham số cho driver. Tên cột / hướng sắp xếp từ người dùng thì so với danh sách cho phép (bài {{n:python-postgres}})</td></tr>
+<tr><td>Trường lạ được gán vào DB (mass assignment): gửi thêm <code>"owner_id"</code>, <code>"role": "admin"</code></td><td>Schema pydantic với <code>extra="forbid"</code>, chỉ ghi những trường đã khai báo</td></tr>
+<tr><td>Chuỗi rất dài, danh sách rất lớn, số âm, ngày năm 9999</td><td>Giới hạn <code>max_length</code>, <code>ge</code> / <code>le</code>, giới hạn <code>limit</code> phân trang</td></tr>
+<tr><td>Đường dẫn file (<code>../../</code>)</td><td>Server tự sinh key S3, không dùng tên file của client làm đường dẫn</td></tr>
+<tr><td>SSRF: API nhận URL rồi tải về</td><td>Chỉ cho phép domain trong danh sách, chặn địa chỉ nội bộ</td></tr>
+<tr><td>Thông báo lỗi lộ chi tiết (câu SQL, stack trace)</td><td>Lỗi 5xx chỉ trả thông báo chung + requestId</td></tr>
+</table>
+
+<h2>Xác thực và CORS</h2>
+<ul>
+<li>Đặt authorizer <b>mặc định</b> cho cả API (<code>DefaultAuthorizer</code> trong SAM), route công khai phải ghi rõ <code>Auth: { Authorizer: NONE }</code>. Quên gắn auth cho route mới là lỗi rất phổ biến.</li>
+<li>Viết test "không có token thì 401" cho mọi route riêng tư, và một test liệt kê route công khai để không ai vô tình thêm.</li>
+<li>CORS ở production: <code>Access-Control-Allow-Origin</code> là đúng domain của Angular, không dùng <code>*</code> cho API có đăng nhập. Nhớ rằng CORS chỉ là luật của trình duyệt, không phải hàng rào bảo mật: curl không quan tâm CORS.</li>
+<li>Cognito: bật chính sách mật khẩu mạnh, MFA cho tài khoản quản trị, threat protection (tính năng bảo vệ của Cognito) nếu dự án cần, giới hạn thời hạn refresh token phù hợp.</li>
+</ul>
+
+<h2>Chống lạm dụng</h2>
+<ul>
+<li><b>Throttling</b> ở stage API Gateway (bài {{n:hieu-nang-chi-phi}}). Usage plan + API key cho đối tác gọi API.</li>
+<li><b>AWS WAF</b> gắn vào REST API: bộ luật có sẵn của AWS (chặn SQLi, XSS phổ biến, IP xấu), luật giới hạn số request mỗi IP. Có tính phí, cân nhắc cho production có lưu lượng công khai.</li>
+<li>Reserved concurrency để một API bị tấn công không kéo sập mọi hàm khác và database.</li>
+</ul>
+
+<h2>Log và dữ liệu cá nhân</h2>
+<ul>
+<li>Không log token, mật khẩu, số thẻ, CCCD, toàn bộ body request. Log id người dùng (<code>sub</code>), không log email nếu không cần.</li>
+<li><code>POWERTOOLS_LOGGER_LOG_EVENT</code> chỉ bật ở dev: event chứa header <code>Authorization</code>.</li>
+<li>Bật mã hoá: RDS encryption at rest (bật khi tạo, không bật sau được), S3 mã hoá mặc định, kết nối DB qua SSL.</li>
+<li>Tuân thủ quy định bảo vệ dữ liệu cá nhân hiện hành (Nghị định 13/2023 về bảo vệ dữ liệu cá nhân ở Việt Nam): hỏi bộ phận pháp chế của công ty về những gì được lưu và lưu ở đâu.</li>
+</ul>
+
+<h2>Thư viện và môi trường chạy</h2>
+<pre lang="ps">
+pip install pip-audit
+pip-audit -r src/requirements.txt
+</pre>
+<pre lang="out" sim="1">
+Found 1 known vulnerability in 1 package
+Name       Version ID                  Fix Versions
+---------- ------- ------------------- ------------
+somepkg    1.2.0   GHSA-xxxx-xxxx-xxxx 1.2.3
+</pre>
+<ul>
+<li>Chạy <code>pip-audit</code> trong CI, bật Dependabot cho repo.</li>
+<li>Nâng runtime Python trước khi AWS ngừng hỗ trợ (Console, Lambda, cột Runtime hiện cảnh báo "deprecated").</li>
+<li><b>Amazon Inspector</b> có thể quét hàm Lambda tìm thư viện có lỗ hổng.</li>
+</ul>
+
+<h2>Checklist trước khi lên production</h2>
+<ol class="steps">
+<li>Mọi route riêng tư có authorizer, có test 401.</li>
+<li>Mọi truy vấn dữ liệu người dùng có điều kiện sở hữu / thành viên, có test người ngoài bị chặn.</li>
+<li>Mọi input đi qua schema pydantic có giới hạn, <code>extra="forbid"</code>.</li>
+<li>Không có SQL ghép chuỗi từ dữ liệu người dùng (tìm <code>f"SELECT</code>, <code>+ "</code> trong code).</li>
+<li>Mỗi hàm một role, không có <code>*</code> ở Action và Resource trừ log.</li>
+<li>Bí mật ở Secrets Manager, không có trong biến môi trường, code, Git.</li>
+<li>CORS đúng domain, Gateway responses có CORS.</li>
+<li>Lỗi 5xx không lộ chi tiết, log không chứa token và dữ liệu nhạy cảm, có retention.</li>
+<li>RDS không public, security group chỉ mở cho SG của Lambda và bastion, mã hoá, có backup và Multi-AZ.</li>
+<li>Throttling, reserved concurrency, alarm cho lỗi và chi phí.</li>
+<li><code>pip-audit</code> sạch, runtime còn được hỗ trợ.</li>
+</ol>
+
+<quiz q="Body request gửi thêm trường 'owner_id' của người khác khi tạo công việc. Cách phòng thủ đúng?">
+- Kiểm tra owner_id có tồn tại trong bảng users
++ Schema không có trường owner_id (extra='forbid'), server luôn lấy owner_id từ token
+- Mã hoá owner_id
+- Ẩn trường owner_id trên form Angular
+? Dữ liệu sở hữu luôn lấy từ danh tính đã xác thực (claims), không bao giờ từ body.
+</quiz>
+<quiz q="Một access key bị commit lên GitHub công khai 10 phút trước. Việc ĐẦU TIÊN cần làm?">
+- Xoá commit và force push
++ Vô hiệu hoá / xoá access key đó ngay trong IAM, rồi kiểm tra CloudTrail xem đã bị dùng chưa
+- Đổi repo sang private
+- Báo cho đồng đội
+? Bot quét GitHub trong vài phút. Thu hồi key là bước duy nhất ngăn thiệt hại, mọi thứ khác làm sau.
+</quiz>
+
+<details class="ex"><summary>Tự kiểm tra bảo mật API của bạn</summary>
+<p>Đóng vai người tấn công với API ở các chặng trước, dùng hai tài khoản A và B:</p>
+<ol>
+<li>Dùng token của B đọc, sửa, xoá công việc của A bằng cách đổi id.</li>
+<li>Gửi body có <code>owner_id</code>, <code>status: "hacked"</code>, <code>title</code> dài 1 MB, JSON lồng 1.000 cấp.</li>
+<li>Gửi <code>?sort=title;DROP TABLE tasks</code>, <code>?limit=1000000</code>.</li>
+<li>Gọi mọi route không có token.</li>
+<li>Rà soát policy IAM của từng hàm trong template.</li>
+</ol>
+<details class="sol"><summary>Kết quả mong đợi</summary>
+<ul>
+<li>(1) 404 cho mọi thao tác. (2) 422 với chi tiết lỗi, không có dòng nào bị ghi. (3) sort không hợp lệ bị bỏ qua hoặc 422, limit bị giới hạn ở 100. (4) 401. Bất kỳ kết quả 200 / 500 nào khác là một lỗi cần sửa và cần một test mới.</li>
+<li>Body 1 MB: API Gateway vẫn nhận (dưới 10 MB), pydantic chặn ở <code>max_length</code>. Với REST API, có thể thêm request validator hoặc WAF để chặn sớm hơn.</li>
+</ul>
+</details>
+</details>

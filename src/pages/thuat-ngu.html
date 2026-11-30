@@ -1,1 +1,107 @@
-<p>Đang viết.</p>
+<p>Sắp xếp theo chủ đề. Cột cuối chỉ bài học nói kỹ về thuật ngữ đó.</p>
+
+<h2>AWS chung</h2>
+<table>
+<tr><th>Thuật ngữ</th><th>Nghĩa</th><th>Bài</th></tr>
+<tr><td>Region / AZ</td><td>Vùng địa lý (ap-southeast-1) / trung tâm dữ liệu trong vùng</td><td><a href="aws-nen-tang.html">01</a></td></tr>
+<tr><td>Account</td><td>Tài khoản AWS, ranh giới tiền và quyền (mã 12 số)</td><td><a href="aws-nen-tang.html">01</a></td></tr>
+<tr><td>ARN</td><td>Địa chỉ đầy đủ của một tài nguyên: <code>arn:aws:dịch-vụ:region:tài-khoản:...</code></td><td><a href="aws-nen-tang.html">01</a></td></tr>
+<tr><td>IAM user / role / policy</td><td>Danh tính lâu dài / danh tính tạm để "đội" / tài liệu JSON liệt kê quyền</td><td><a href="aws-nen-tang.html">01</a></td></tr>
+<tr><td>Execution role</td><td>Role mà code Lambda chạy với quyền của nó</td><td><a href="aws-nen-tang.html">01</a></td></tr>
+<tr><td>IAM Identity Center (SSO)</td><td>Đăng nhập một lần, chọn tài khoản và role</td><td><a href="aws-nen-tang.html">01</a></td></tr>
+<tr><td>Least privilege</td><td>Chỉ cấp đúng quyền cần dùng</td><td><a href="bao-mat.html">24</a></td></tr>
+<tr><td>OIDC (GitHub Actions)</td><td>Cách CI lấy quyền AWS tạm không cần access key</td><td><a href="ci-cd.html">20</a></td></tr>
+</table>
+
+<h2>Lambda</h2>
+<table>
+<tr><th>Thuật ngữ</th><th>Nghĩa</th><th>Bài</th></tr>
+<tr><td>Serverless</td><td>Không tự quản lý máy chủ, trả tiền theo lượt dùng</td><td><a href="lo-trinh.html">00</a></td></tr>
+<tr><td>Handler</td><td>Hàm điểm vào <code>handler(event, context)</code>, cấu hình dạng <code>file.hàm</code></td><td><a href="lambda-hoat-dong.html">04</a></td></tr>
+<tr><td>Event / context</td><td>Dữ liệu sự kiện (dict) / thông tin lần chạy (request id, thời gian còn lại)</td><td><a href="lambda-hoat-dong.html">04</a></td></tr>
+<tr><td>Runtime</td><td>Môi trường ngôn ngữ do AWS quản lý (<code>python3.13</code>)</td><td><a href="lambda-hoat-dong.html">04</a></td></tr>
+<tr><td>Execution environment</td><td>Máy ảo nhẹ chạy hàm, được dùng lại giữa các request</td><td><a href="lambda-hoat-dong.html">04</a></td></tr>
+<tr><td>Cold start / warm start</td><td>Phải tạo môi trường mới / dùng lại môi trường có sẵn</td><td><a href="lambda-hoat-dong.html">04</a>, <a href="hieu-nang-chi-phi.html">22</a></td></tr>
+<tr><td>INIT phase</td><td>Pha tải code và chạy code ngoài handler, chỉ một lần mỗi môi trường</td><td><a href="lambda-hoat-dong.html">04</a></td></tr>
+<tr><td>Concurrency</td><td>Số request đang xử lý cùng lúc = số môi trường bận</td><td><a href="lambda-hoat-dong.html">04</a></td></tr>
+<tr><td>Reserved / provisioned concurrency</td><td>Trần (và phần giữ riêng) cho một hàm / số môi trường giữ sẵn đã INIT</td><td><a href="hieu-nang-chi-phi.html">22</a></td></tr>
+<tr><td>Throttling</td><td>Bị từ chối vì vượt giới hạn (429)</td><td><a href="lambda-hoat-dong.html">04</a></td></tr>
+<tr><td>SnapStart</td><td>Khôi phục từ ảnh chụp sau INIT để giảm cold start</td><td><a href="hieu-nang-chi-phi.html">22</a></td></tr>
+<tr><td>Layer</td><td>Gói zip thư viện dùng chung, giải nén vào <code>/opt</code></td><td><a href="dong-goi.html">16</a></td></tr>
+<tr><td>Wheel / manylinux</td><td>Gói Python đã biên dịch sẵn / chuẩn wheel chạy được trên nhiều bản Linux</td><td><a href="dong-goi.html">16</a></td></tr>
+<tr><td>arm64 / x86_64</td><td>Kiến trúc CPU của hàm (Graviton rẻ hơn khoảng 20%)</td><td><a href="lambda-hoat-dong.html">04</a></td></tr>
+<tr><td>Version / alias</td><td>Bản code bất biến / con trỏ có tên tới một version</td><td><a href="ci-cd.html">20</a></td></tr>
+<tr><td>Event source mapping</td><td>Lambda tự kéo tin nhắn từ SQS / Kinesis theo lô</td><td><a href="bat-dong-bo.html">23</a></td></tr>
+<tr><td>Function URL</td><td>URL HTTPS riêng của hàm, không cần API Gateway</td><td><a href="api-gateway.html">06</a></td></tr>
+<tr><td>Powertools</td><td>Bộ thư viện chuẩn cho Lambda: Logger, Tracer, Metrics, Event Handler...</td><td><a href="powertools.html">08</a></td></tr>
+<tr><td>Idempotent</td><td>Gọi nhiều lần cho cùng kết quả như gọi một lần</td><td><a href="powertools.html">08</a>, <a href="bat-dong-bo.html">23</a></td></tr>
+</table>
+
+<h2>API Gateway</h2>
+<table>
+<tr><th>Thuật ngữ</th><th>Nghĩa</th><th>Bài</th></tr>
+<tr><td>REST API / HTTP API</td><td>Hai loại API Gateway: nhiều tính năng, đắt hơn / đơn giản, rẻ hơn</td><td><a href="api-gateway.html">06</a></td></tr>
+<tr><td>Proxy integration</td><td>Chuyển nguyên request thành event cho Lambda, Lambda tự trả response</td><td><a href="api-gateway.html">06</a></td></tr>
+<tr><td>Resource / method / stage</td><td>Đường dẫn / GET, POST... / bản triển khai có URL riêng (dev, prod)</td><td><a href="api-gateway.html">06</a></td></tr>
+<tr><td><code>{proxy+}</code></td><td>Route bắt mọi đường dẫn con</td><td><a href="to-chuc-code.html">07</a></td></tr>
+<tr><td>Authorizer</td><td>Bộ kiểm tra token trước khi gọi Lambda (Cognito, JWT, IAM, Lambda)</td><td><a href="phan-quyen-api.html">14</a></td></tr>
+<tr><td>CORS / preflight</td><td>Luật trình duyệt cho gọi khác origin / request OPTIONS hỏi trước</td><td><a href="api-gateway.html">06</a></td></tr>
+<tr><td>Gateway responses</td><td>Response do API Gateway tự sinh (401, 403, 5xx), cần thêm CORS</td><td><a href="sam.html">17</a></td></tr>
+<tr><td>Usage plan / API key</td><td>Giới hạn lượt gọi cho từng khách hàng của API</td><td><a href="bao-mat.html">24</a></td></tr>
+</table>
+
+<h2>Cognito và xác thực</h2>
+<table>
+<tr><th>Thuật ngữ</th><th>Nghĩa</th><th>Bài</th></tr>
+<tr><td>User pool / app client</td><td>Kho người dùng / ứng dụng được phép đăng nhập</td><td><a href="cognito.html">13</a></td></tr>
+<tr><td>Identity pool</td><td>Đổi token lấy thông tin đăng nhập AWS tạm (IAM)</td><td><a href="cognito.html">13</a></td></tr>
+<tr><td>JWT</td><td>Token dạng <code>header.payload.signature</code>, ai cũng đọc được, không sửa được</td><td><a href="cognito.html">13</a></td></tr>
+<tr><td>ID / access / refresh token</td><td>Thông tin người dùng / quyền / để xin token mới</td><td><a href="cognito.html">13</a></td></tr>
+<tr><td>Claim, <code>sub</code></td><td>Một trường trong JWT / id bất biến của người dùng</td><td><a href="cognito.html">13</a></td></tr>
+<tr><td>Group</td><td>Nhóm người dùng, nằm trong claim <code>cognito:groups</code></td><td><a href="cognito.html">13</a></td></tr>
+<tr><td>Lambda trigger</td><td>Hàm Cognito gọi trong luồng đăng ký / đăng nhập</td><td><a href="cognito.html">13</a></td></tr>
+<tr><td>Authentication / authorization</td><td>Bạn là ai / bạn được làm gì</td><td><a href="phan-quyen-api.html">14</a></td></tr>
+<tr><td>BOLA / IDOR</td><td>Lỗ hổng đổi id để truy cập dữ liệu người khác</td><td><a href="phan-quyen-api.html">14</a></td></tr>
+</table>
+
+<h2>Mạng và dữ liệu</h2>
+<table>
+<tr><th>Thuật ngữ</th><th>Nghĩa</th><th>Bài</th></tr>
+<tr><td>VPC / subnet public / private</td><td>Mạng riêng / phần mạng có / không có đường ra Internet trực tiếp</td><td><a href="vpc-rds.html">09</a></td></tr>
+<tr><td>Security group</td><td>Tường lửa có trạng thái gắn vào tài nguyên</td><td><a href="vpc-rds.html">09</a></td></tr>
+<tr><td>NAT Gateway</td><td>Cho private subnet đi ra Internet</td><td><a href="vpc-rds.html">09</a></td></tr>
+<tr><td>VPC endpoint (gateway / interface)</td><td>Đường riêng tới dịch vụ AWS không qua Internet</td><td><a href="vpc-rds.html">09</a></td></tr>
+<tr><td>ENI</td><td>Card mạng ảo, Lambda trong VPC dùng nó để vào mạng</td><td><a href="vpc-rds.html">09</a></td></tr>
+<tr><td>RDS / Multi-AZ / read replica</td><td>Database có quản lý / bản dự phòng ở AZ khác / bản sao chỉ đọc</td><td><a href="vpc-rds.html">09</a></td></tr>
+<tr><td>RDS Proxy / pinning</td><td>Hồ kết nối dùng chung / kết nối bị ghim cho một client vì có trạng thái phiên</td><td><a href="vpc-rds.html">09</a></td></tr>
+<tr><td>Secrets Manager / Parameter Store</td><td>Nơi cất bí mật / cấu hình</td><td><a href="vpc-rds.html">09</a></td></tr>
+<tr><td>Bastion</td><td>Máy trung gian để vào mạng private</td><td><a href="rds-tu-windows.html">11</a></td></tr>
+<tr><td>SSM port forwarding</td><td>Đường hầm từ máy bạn tới RDS qua Session Manager</td><td><a href="rds-tu-windows.html">11</a></td></tr>
+<tr><td>Driver (psycopg, pg8000, PyMySQL)</td><td>Thư viện nói chuyện với database</td><td><a href="python-postgres.html">10</a></td></tr>
+<tr><td>Transaction</td><td>Nhóm lệnh hoặc thành công hết hoặc huỷ hết</td><td><a href="python-postgres.html">10</a></td></tr>
+<tr><td>Migration</td><td>File mô tả từng bước thay đổi schema, có thứ tự</td><td><a href="migration-du-lieu.html">12</a></td></tr>
+<tr><td>Index / EXPLAIN</td><td>Cấu trúc giúp tìm nhanh / xem kế hoạch chạy truy vấn</td><td><a href="migration-du-lieu.html">12</a></td></tr>
+<tr><td>N+1</td><td>Một truy vấn lấy danh sách rồi N truy vấn cho từng dòng</td><td><a href="migration-du-lieu.html">12</a></td></tr>
+<tr><td>Keyset / cursor pagination</td><td>Phân trang bằng "sau dòng cuối", nhanh đều</td><td><a href="python-postgres.html">10</a></td></tr>
+</table>
+
+<h2>Triển khai và vận hành</h2>
+<table>
+<tr><th>Thuật ngữ</th><th>Nghĩa</th><th>Bài</th></tr>
+<tr><td>IaC</td><td>Hạ tầng mô tả bằng code</td><td><a href="sam.html">17</a></td></tr>
+<tr><td>CloudFormation / stack / changeset</td><td>Dịch vụ dựng hạ tầng từ template / một lần dựng / danh sách thay đổi sắp áp dụng</td><td><a href="sam.html">17</a></td></tr>
+<tr><td>SAM / CDK</td><td>Công cụ viết template serverless bằng YAML / bằng ngôn ngữ lập trình</td><td><a href="sam.html">17</a></td></tr>
+<tr><td>Amplify Gen 1 / Gen 2</td><td>Amplify dùng CLI hỏi đáp / dùng TypeScript trên CDK</td><td><a href="amplify-backend.html">18</a></td></tr>
+<tr><td>Sandbox (Amplify)</td><td>Môi trường cloud riêng của từng developer</td><td><a href="amplify-backend.html">18</a></td></tr>
+<tr><td>Amplify Hosting</td><td>Build và host frontend theo nhánh Git</td><td><a href="amplify-backend.html">18</a></td></tr>
+<tr><td>moto</td><td>Thư viện giả lập AWS cho test</td><td><a href="test.html">19</a></td></tr>
+<tr><td>Canary deployment</td><td>Chuyển một phần nhỏ lưu lượng sang bản mới trước</td><td><a href="ci-cd.html">20</a></td></tr>
+<tr><td>Logs Insights</td><td>Ngôn ngữ truy vấn log của CloudWatch</td><td><a href="giam-sat.html">21</a></td></tr>
+<tr><td>EMF</td><td>Định dạng ghi metric qua log</td><td><a href="powertools.html">08</a></td></tr>
+<tr><td>X-Ray / trace</td><td>Dịch vụ ghi đường đi và thời gian từng bước của request</td><td><a href="giam-sat.html">21</a></td></tr>
+<tr><td>Alarm / SNS</td><td>Cảnh báo khi metric vượt ngưỡng / dịch vụ gửi thông báo</td><td><a href="giam-sat.html">21</a></td></tr>
+<tr><td>SQS / DLQ / visibility timeout</td><td>Hàng đợi / hàng đợi chứa tin lỗi nhiều lần / thời gian tin bị ẩn khi đang xử lý</td><td><a href="bat-dong-bo.html">23</a></td></tr>
+<tr><td>EventBridge Scheduler</td><td>Chạy việc theo lịch, hỗ trợ múi giờ</td><td><a href="bat-dong-bo.html">23</a></td></tr>
+<tr><td>Presigned URL</td><td>URL có chữ ký tạm cho phép upload / tải S3 không cần đăng nhập AWS</td><td><a href="bat-dong-bo.html">23</a></td></tr>
+<tr><td>Step Functions</td><td>Dịch vụ điều phối quy trình nhiều bước</td><td><a href="bat-dong-bo.html">23</a></td></tr>
+</table>

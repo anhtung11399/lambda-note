@@ -1,1 +1,109 @@
-<p>Đang viết.</p>
+<p>Tìm thông báo lỗi bằng <b>Ctrl+F</b>. Mỗi dòng: thông báo bạn thấy, nguyên nhân hay gặp nhất, cách sửa, và bài giải thích kỹ.</p>
+
+<h2>Lambda: khởi động và import</h2>
+<table>
+<tr><th>Thông báo</th><th>Nguyên nhân</th><th>Cách sửa</th></tr>
+<tr><td><code>Runtime.ImportModuleError: Unable to import module 'app': No module named 'app'</code></td><td>File handler không nằm ở gốc zip (bị bọc trong <code>src/</code> / <code>build/</code>), hoặc sai tên file</td><td>Zip nội dung thư mục, kiểm tra bằng <code>python -m zipfile -l</code>. <a href="dong-goi.html">Bài 16</a></td></tr>
+<tr><td><code>No module named 'requests'</code> (hoặc thư viện khác)</td><td>Chưa đóng gói thư viện, hoặc layer không gắn / sai cấu trúc <code>python/</code></td><td>Cài vào thư mục build / layer đúng cấu trúc. <a href="dong-goi.html">Bài 16</a></td></tr>
+<tr><td><code>No module named 'pydantic_core._pydantic_core'</code></td><td>pydantic cài trên Windows (bản <code>.pyd</code>), hoặc sai kiến trúc / sai phiên bản Python</td><td><code>pip install --platform manylinux..._aarch64 --only-binary=:all: --python-version 3.13</code> hoặc <code>sam build --use-container</code></td></tr>
+<tr><td><code>no pq wrapper available</code> / <code>No module named 'psycopg_binary'</code> / <code>No module named 'psycopg2._psycopg'</code></td><td>psycopg cài bản Windows hoặc sai kiến trúc</td><td>Như trên, hoặc dùng <code>pg8000</code> thuần Python</td></tr>
+<tr><td><code>Runtime.HandlerNotFound: Handler 'handler' missing on module 'app'</code></td><td>Cấu hình Handler không khớp tên hàm</td><td>Sửa <code>Handler: app.handler</code> hoặc tên hàm trong code</td></tr>
+<tr><td><code>KeyError: 'DB_HOST'</code> khi khởi động</td><td>Thiếu biến môi trường</td><td>Thêm vào template / cấu hình hàm. Ở máy: đặt <code>$env:DB_HOST</code></td></tr>
+<tr><td><code>Unable to import module ... GLIBC_2.28 not found</code></td><td>Wheel cần glibc mới hơn runtime cũ (<code>python3.9</code> chạy Amazon Linux 2)</td><td>Nâng runtime lên 3.12+ (Amazon Linux 2023) hoặc dùng wheel <code>manylinux2014</code></td></tr>
+<tr><td><code>Unzipped size must be smaller than 262144000 bytes</code></td><td>Hàm + layer vượt 250 MB</td><td>Bỏ boto3, bỏ thư viện thừa, hoặc chuyển sang container image</td></tr>
+</table>
+
+<h2>Lambda: khi chạy</h2>
+<table>
+<tr><th>Thông báo</th><th>Nguyên nhân</th><th>Cách sửa</th></tr>
+<tr><td><code>Task timed out after X seconds</code></td><td>Treo mạng (Lambda trong VPC gọi dịch vụ không có NAT / endpoint, sai security group RDS), truy vấn chậm, timeout quá ngắn (mặc định 3 giây)</td><td>Log trước / sau mỗi bước gọi ra ngoài, <code>connect_timeout</code> cho driver, checklist mạng. <a href="vpc-rds.html">Bài 09</a></td></tr>
+<tr><td><code>Runtime.OutOfMemory</code>, <code>Max Memory Used</code> bằng Memory Size</td><td>Đọc dữ liệu quá lớn vào RAM</td><td>Tăng memory, xử lý theo luồng / theo trang</td></tr>
+<tr><td><code>AccessDeniedException: ... is not authorized to perform: X on resource: Y</code></td><td>Execution role thiếu quyền X trên Y</td><td>Thêm đúng quyền vào <code>Policies</code> của hàm. <a href="aws-nen-tang.html">Bài 01</a></td></tr>
+<tr><td><code>Object of type Decimal is not JSON serializable</code> (hoặc datetime, UUID)</td><td><code>json.dumps</code> không biết kiểu đó</td><td>Dùng hàm <code>default=</code>. <a href="python-backend.html">Bài 03</a></td></tr>
+<tr><td><code>TypeError: 'NoneType' object is not subscriptable</code></td><td>Đọc <code>event["queryStringParameters"]["x"]</code> khi không có query (giá trị là None)</td><td><code>(event.get("queryStringParameters") or {}).get("x")</code></td></tr>
+<tr><td><code>Rate exceeded</code> / <code>TooManyRequestsException</code></td><td>Vượt concurrency, hoặc gọi API AWS quá nhanh</td><td>Tăng giới hạn, reserved concurrency, backoff khi gọi API AWS</td></tr>
+<tr><td>Dữ liệu người dùng này lẫn sang người dùng khác</td><td>Lưu dữ liệu của request vào biến toàn cục</td><td>Chỉ để client / kết nối / cấu hình ở mức module. <a href="lambda-hoat-dong.html">Bài 04</a></td></tr>
+</table>
+
+<h2>API Gateway</h2>
+<table>
+<tr><th>Thấy</th><th>Nguyên nhân</th><th>Cách sửa</th></tr>
+<tr><td><code>502 Bad Gateway</code>, <code>{"message": "Internal server error"}</code></td><td>Lambda ném exception, hoặc trả sai định dạng</td><td>Xem log Lambda</td></tr>
+<tr><td>Log API Gateway: <code>Malformed Lambda proxy response</code></td><td><code>body</code> là dict thay vì chuỗi, thiếu <code>statusCode</code>, header không phải chuỗi</td><td>Trả <code>{"statusCode": 200, "headers": {...}, "body": json.dumps(...)}</code>. <a href="api-gateway.html">Bài 06</a></td></tr>
+<tr><td><code>403 {"message":"Missing Authentication Token"}</code></td><td>Route / method không tồn tại (REST API báo như vậy), sai stage trong URL, chưa Deploy API</td><td>Kiểm tra đường dẫn, method, stage, deploy lại</td></tr>
+<tr><td><code>401 {"message":"Unauthorized"}</code></td><td>Thiếu token, hết hạn, sai loại (gửi access token cho authorizer cần ID token), token của user pool khác</td><td>Giải mã token kiểm <code>token_use</code>, <code>iss</code>, <code>aud</code>, <code>exp</code>. <a href="cognito.html">Bài 13</a></td></tr>
+<tr><td><code>403 {"message":"User is not authorized to access this resource with an explicit deny"}</code></td><td>Lambda authorizer trả Deny, hoặc policy cache của authorizer</td><td>Kiểm tra authorizer, giảm TTL cache</td></tr>
+<tr><td><code>403</code> với IAM auth: <code>The security token included in the request is invalid</code> / <code>Credential should be scoped to a valid region</code></td><td>Request ký SigV4 sai (Amplify cấu hình sai region / identity pool)</td><td>Kiểm tra cấu hình Amplify FE</td></tr>
+<tr><td><code>504 Endpoint request timed out</code> sau khoảng 29 giây</td><td>Lambda chạy quá giới hạn của API Gateway</td><td>Tối ưu, hoặc chuyển sang chạy nền + 202. <a href="bat-dong-bo.html">Bài 23</a></td></tr>
+<tr><td><code>429 Too Many Requests</code></td><td>Throttling của stage / usage plan, hoặc Lambda bị throttle</td><td>Xem cấu hình throttling, concurrency</td></tr>
+<tr><td><code>413 Request Entity Too Large</code></td><td>Body vượt 10 MB (API Gateway) / 6 MB (Lambda)</td><td>Upload file qua S3 presigned URL</td></tr>
+</table>
+
+<h2>CORS (trình duyệt)</h2>
+<table>
+<tr><th>Thông báo trong console</th><th>Nguyên nhân</th><th>Cách sửa</th></tr>
+<tr><td><code>No 'Access-Control-Allow-Origin' header is present on the requested resource</code></td><td>Response không có header CORS: Lambda không trả, hoặc response lỗi 4xx / 5xx do API Gateway sinh ra</td><td>Xem status thật ở tab Network. Trả header trong Lambda, thêm Gateway responses DEFAULT_4XX / 5XX. <a href="angular-amplify.html">Bài 15</a></td></tr>
+<tr><td><code>Response to preflight request doesn't pass access control check: It does not have HTTP ok status</code></td><td>OPTIONS bị authorizer chặn hoặc không có route OPTIONS</td><td>Bật CORS cho resource, OPTIONS không dùng authorizer, deploy API</td></tr>
+<tr><td><code>Request header field authorization is not allowed by Access-Control-Allow-Headers</code></td><td>Thiếu <code>Authorization</code> trong Allow-Headers</td><td>Thêm vào cấu hình CORS</td></tr>
+<tr><td><code>The 'Access-Control-Allow-Origin' header has a value 'https://a.com' that is not equal to the supplied origin</code></td><td>Origin cho phép không khớp domain đang chạy (localhost vs domain thật)</td><td>Cấu hình origin theo môi trường</td></tr>
+</table>
+
+<h2>RDS và kết nối</h2>
+<table>
+<tr><th>Thông báo</th><th>Nguyên nhân</th><th>Cách sửa</th></tr>
+<tr><td><code>connection timeout expired</code> / <code>could not connect to server: Connection timed out</code></td><td>Lambda không trong VPC, sai subnet, security group RDS thiếu inbound từ SG của Lambda</td><td><a href="vpc-rds.html">Bài 09</a></td></tr>
+<tr><td><code>password authentication failed for user</code></td><td>Sai mật khẩu, mật khẩu đã được xoay vòng</td><td>Đọc lại từ Secrets Manager</td></tr>
+<tr><td><code>no pg_hba.conf entry for host ..., no encryption</code></td><td>RDS bắt buộc SSL</td><td><code>sslmode=require</code></td></tr>
+<tr><td><code>FATAL: remaining connection slots are reserved</code> / <code>too many connections</code></td><td>Quá nhiều môi trường Lambda, mỗi cái một kết nối, hoặc mở kết nối trong handler</td><td>Kết nối ở mức module, RDS Proxy, reserved concurrency. <a href="vpc-rds.html">Bài 09</a></td></tr>
+<tr><td><code>server closed the connection unexpectedly</code> / <code>SSL connection has been closed unexpectedly</code></td><td>Kết nối cũ bị database / proxy đóng khi nhàn rỗi, database khởi động lại</td><td>Kiểm tra <code>conn.closed</code> / <code>conn.broken</code>, kết nối lại và thử lại một lần. <a href="python-postgres.html">Bài 10</a></td></tr>
+<tr><td><code>current transaction is aborted, commands ignored until end of transaction block</code></td><td>Một lệnh trong transaction đã lỗi mà không rollback, kết nối dùng lại cho request sau</td><td>Dùng <code>with conn.transaction():</code> hoặc <code>autocommit=True</code>, rollback khi lỗi</td></tr>
+<tr><td><code>canceling statement due to statement timeout</code></td><td>Truy vấn vượt <code>statement_timeout</code></td><td>Thêm index, tối ưu truy vấn. <a href="migration-du-lieu.html">Bài 12</a></td></tr>
+<tr><td><code>duplicate key value violates unique constraint</code></td><td>Trùng dữ liệu</td><td>Bắt <code>UniqueViolation</code>, trả 409</td></tr>
+</table>
+
+<h2>Kết nối từ Windows</h2>
+<table>
+<tr><th>Thông báo</th><th>Cách sửa</th></tr>
+<tr><td><code>SessionManagerPlugin is not found</code></td><td>Cài Session Manager plugin, mở PowerShell mới</td></tr>
+<tr><td><code>An error occurred (TargetNotConnected)</code></td><td>Bastion tắt, thiếu instance profile SSM, không có đường tới dịch vụ SSM</td></tr>
+<tr><td><code>Error loading SSO Token: Token for ... does not exist</code></td><td><code>aws sso login</code></td></tr>
+<tr><td><code>The config profile (duan-dev) could not be found</code></td><td>Sai tên profile, kiểm tra <code>~\.aws\config</code></td></tr>
+<tr><td><code>... cannot be loaded because running scripts is disabled on this system</code></td><td><code>Set-ExecutionPolicy -Scope CurrentUser RemoteSigned</code></td></tr>
+<tr><td><code>Error parsing parameter '--payload': Invalid JSON</code></td><td>PowerShell làm mất dấu nháy. Ghi JSON ra file, dùng <code>fileb://event.json</code> / <code>file://params.json</code></td></tr>
+<tr><td>Chữ tiếng Việt bị lỗi trong output</td><td><code>chcp 65001</code>, dùng Windows Terminal, <code>Get-Content -Encoding utf8</code></td></tr>
+<tr><td><code>Bad permissions</code> / <code>UNPROTECTED PRIVATE KEY FILE</code> khi SSH</td><td><code>icacls khoa.pem /inheritance:r /grant:r "$($env:USERNAME):R"</code></td></tr>
+</table>
+
+<h2>SAM / CloudFormation</h2>
+<table>
+<tr><th>Thông báo</th><th>Cách sửa</th></tr>
+<tr><td><code>Binary validation failed for python ... Do you have python for runtime: python3.13 on your PATH?</code></td><td>Cài đúng phiên bản Python, hoặc <code>sam build --use-container</code></td></tr>
+<tr><td><code>Docker is not reachable</code> / <code>Error: Running AWS SAM projects locally requires Docker</code></td><td>Mở Docker Desktop, chờ nó chạy xong</td></tr>
+<tr><td><code>Requires capabilities : [CAPABILITY_IAM]</code></td><td>Thêm <code>--capabilities CAPABILITY_IAM</code> (hoặc trong samconfig)</td></tr>
+<tr><td><code>... already exists in stack</code> / <code>Resource of type ... with identifier ... already exists</code></td><td>Tài nguyên cùng tên đã có (tạo tay, stack khác). Xoá hoặc đổi tên</td></tr>
+<tr><td>Stack <code>ROLLBACK_COMPLETE</code> sau lần tạo đầu</td><td>Đọc sự kiện FAILED đầu tiên, sửa, <code>sam delete</code> rồi deploy lại</td></tr>
+<tr><td>Stack <code>UPDATE_ROLLBACK_FAILED</code></td><td>Console, Continue update rollback, bỏ qua tài nguyên lỗi nếu cần</td></tr>
+<tr><td><code>No changes to deploy</code></td><td>Template và code không đổi. Bình thường. Trong CI dùng <code>--no-fail-on-empty-changeset</code></td></tr>
+<tr><td><code>is not authorized to perform: iam:PassRole</code></td><td>Người / pipeline deploy thiếu quyền, nhờ admin</td></tr>
+</table>
+
+<h2>Cognito</h2>
+<table>
+<tr><th>Thông báo</th><th>Nguyên nhân / cách sửa</th></tr>
+<tr><td><code>NotAuthorizedException: Incorrect username or password.</code></td><td>Sai thông tin, hoặc user bị vô hiệu hoá</td></tr>
+<tr><td><code>UserNotConfirmedException</code></td><td>Chưa xác nhận email: <code>admin-confirm-sign-up</code> ở dev, hoặc gửi lại mã</td></tr>
+<tr><td><code>InvalidParameterException: USER_PASSWORD_AUTH flow not enabled for this client</code></td><td>Bật <code>ALLOW_USER_PASSWORD_AUTH</code> cho app client (chỉ cần khi lấy token bằng CLI)</td></tr>
+<tr><td><code>PostConfirmation failed with error ...</code> / đăng ký lỗi sau khi nhập mã</td><td>Trigger ném exception, không <code>return event</code>, hoặc chạy quá 5 giây</td></tr>
+<tr><td><code>PreTokenGeneration failed ...</code></td><td>Trigger lỗi, xem log của trigger</td></tr>
+<tr><td>FE: <code>UserUnAuthenticatedException</code> từ Amplify</td><td>Chưa đăng nhập, hoặc refresh token hết hạn: chuyển về trang đăng nhập</td></tr>
+</table>
+
+<h2>Amplify</h2>
+<table>
+<tr><th>Thông báo</th><th>Cách sửa</th></tr>
+<tr><td><code>Current environment cannot be determined</code></td><td><code>amplify pull --appId ... --envName ...</code> hoặc <code>amplify env checkout dev</code></td></tr>
+<tr><td><code>Resource is not in the state stackUpdateComplete</code></td><td>Stack Amplify đang cập nhật / lỗi. Chờ, hoặc xem CloudFormation của môi trường đó</td></tr>
+<tr><td><code>pipenv</code> / <code>python3</code> not found khi push hàm Python</td><td>Cài pipenv, kiểm tra PATH có Python đúng phiên bản</td></tr>
+<tr><td>Angular F5 ở trang con bị 404 trên Amplify Hosting</td><td>Thêm luật rewrite SPA về <code>/index.html</code>. <a href="amplify-backend.html">Bài 18</a></td></tr>
+<tr><td>Build Amplify Hosting: <code>Artifact directory doesn't exist</code></td><td>Sai <code>baseDirectory</code> (Angular 17+ là <code>dist/&lt;app&gt;/browser</code>)</td></tr>
+</table>

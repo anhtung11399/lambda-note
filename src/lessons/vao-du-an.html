@@ -1,0 +1,153 @@
+<h2>Mục tiêu của ngày đầu</h2>
+<p>Không phải viết được nhiều code, mà là: <b>có đủ quyền</b>, <b>chạy được</b> thứ gì đó ở máy, <b>hiểu được bản đồ</b> hệ thống, và <b>biết hỏi ai cái gì</b>. Làm theo checklist dưới đây, đánh dấu từng mục.</p>
+
+<h2>1. Xin quyền và thông tin</h2>
+<p>Gửi một tin nhắn gọn cho trưởng nhóm, đỡ phải hỏi lắt nhắt:</p>
+<pre lang="text" file="Tin nhắn mẫu">
+Chào anh/chị, em bắt đầu làm phần backend Lambda. Em cần:
+1. Quyền repo Git (backend + frontend) và quy trình nhánh / review của team.
+2. Tài khoản AWS IAM Identity Center: Start URL, quyền developer ở tài khoản dev (staging/prod chỉ đọc nếu được).
+3. Region và danh sách môi trường (dev / staging / prod), mỗi môi trường ứng với nhánh nào.
+4. Cách team kết nối RDS dev từ máy (SSM bastion / VPN / SSH), tên bastion, tên secret DB.
+5. Amplify app id, môi trường Amplify em được dùng (nếu là Gen 1), hoặc cách chạy sandbox (Gen 2).
+6. Một tài khoản đăng nhập ứng dụng ở môi trường dev để thử.
+7. Tài liệu kiến trúc / README / sơ đồ nếu có, và kênh chat báo lỗi / alarm.
+Em cảm ơn.
+</pre>
+
+<h2>2. Cài công cụ (Windows)</h2>
+<pre lang="ps">
+winget install -e --id Git.Git
+winget install -e --id OpenJS.NodeJS.LTS
+winget install -e --id Python.Python.3.13         # đúng phiên bản runtime của dự án
+winget install -e --id Amazon.AWSCLI
+winget install -e --id Amazon.SAM-CLI
+winget install -e --id Amazon.SessionManagerPlugin
+winget install -e --id Docker.DockerDesktop
+winget install -e --id dbeaver.dbeaver
+winget install -e --id Microsoft.VisualStudioCode
+Set-ExecutionPolicy -Scope CurrentUser RemoteSigned
+# Nếu dự án dùng Amplify Gen 1:
+npm install -g @aws-amplify/cli
+</pre>
+<p>Rồi cấu hình SSO (bài {{n:aws-nen-tang}}) và kiểm tra:</p>
+<pre lang="ps">
+aws configure sso
+aws sts get-caller-identity --profile duan-dev
+</pre>
+
+<h2>3. Clone và nhận dạng dự án (30 phút)</h2>
+<pre lang="ps">
+git clone https://github.com/congty/du-an.git; cd du-an
+git log --oneline -20                # nhịp làm việc, quy ước commit
+Get-ChildItem -Force                  # có amplify/? template.yaml? cdk/? serverless.yml?
+</pre>
+<table>
+<tr><th>Thấy</th><th>Nghĩa là</th><th>Đọc bài</th></tr>
+<tr><td><code>amplify/backend/</code>, <code>team-provider-info.json</code></td><td>Amplify Gen 1</td><td>{{n:amplify-backend}}</td></tr>
+<tr><td><code>amplify/backend.ts</code></td><td>Amplify Gen 2</td><td>{{n:amplify-backend}}</td></tr>
+<tr><td><code>template.yaml</code> + <code>samconfig.toml</code></td><td>SAM</td><td>{{n:sam}}</td></tr>
+<tr><td><code>cdk.json</code></td><td>AWS CDK</td><td>{{n:sam}} (phần so sánh)</td></tr>
+<tr><td><code>serverless.yml</code></td><td>Serverless Framework</td><td>Cấu trúc tương tự SAM: <code>functions</code>, <code>events</code></td></tr>
+<tr><td><code>.github/workflows/</code>, <code>amplify.yml</code>, <code>buildspec.yml</code></td><td>Pipeline deploy</td><td>{{n:ci-cd}}</td></tr>
+<tr><td><code>migrations/</code>, <code>alembic.ini</code></td><td>Cách quản lý schema</td><td>{{n:migration-du-lieu}}</td></tr>
+</table>
+
+<h2>4. Vẽ bản đồ hệ thống (1 đến 2 giờ)</h2>
+<p>Trả lời các câu sau, ghi vào một file ghi chú của riêng bạn. Đây là tài liệu quý nhất bạn có trong tháng đầu.</p>
+<ol class="steps">
+<li><b>Danh sách hàm Lambda</b> và route của từng hàm: đọc <code>Events</code> trong template, hoặc <code>amplify/backend/api/*/cli-inputs.json</code>, hoặc Console API Gateway, Resources.</li>
+<li><b>Handler</b> của mỗi hàm: <code>Handler: app.handler</code> → mở <code>app.py</code>, tìm router.</li>
+<li><b>Kiểu authorizer</b>: Cognito / IAM / Lambda authorizer. Từ đó biết code đọc user ở đâu (bài {{n:phan-quyen-api}}). Tìm trong code chuỗi <code>claims</code> hoặc <code>cognitoAuthenticationProvider</code>.</li>
+<li><b>Database</b>: engine, cách kết nối (tìm <code>psycopg</code>, <code>pymysql</code>, <code>sqlalchemy</code>, <code>DB_HOST</code>), có RDS Proxy không, secret tên gì.</li>
+<li><b>Mạng</b>: hàm có <code>VpcConfig</code> không, có NAT / endpoint nào.</li>
+<li><b>Thư viện</b>: <code>requirements.txt</code> / <code>Pipfile</code>, có Powertools không, có layer không.</li>
+<li><b>Đóng gói và deploy</b>: lệnh nào, ai chạy, từ đâu (máy hay CI).</li>
+<li><b>Log</b>: log group của các hàm, log dạng JSON hay text.</li>
+</ol>
+<pre lang="ps">
+$env:AWS_PROFILE = "duan-dev"
+aws lambda list-functions --query "Functions[].[FunctionName,Runtime,Handler,MemorySize,Timeout]" --output table
+aws lambda get-function-configuration --function-name TEN_HAM --query "{vpc:VpcConfig.SubnetIds,env:Environment.Variables,layers:Layers[].Arn,role:Role}"
+aws apigateway get-rest-apis --query "items[].[name,id]" --output table
+aws apigateway get-resources --rest-api-id API_ID --query "items[].[path,resourceMethods && keys(resourceMethods)]" --output table
+</pre>
+<aside class="warn"><p>Biến môi trường của hàm có thể chứa thông tin nhạy cảm (dự án cũ hay để mật khẩu ở đây). Đừng dán kết quả lệnh trên vào chat hay tài liệu chung.</p></aside>
+
+<h2>5. Chạy được ở máy (nửa ngày)</h2>
+<ol class="steps">
+<li>Tạo venv đúng phiên bản Python, cài <code>requirements.txt</code> (và <code>requirements-dev.txt</code>).</li>
+<li>Chạy test: <code>pytest</code>. Không có test thì ghi chú lại, đó là việc bạn có thể đóng góp sớm.</li>
+<li>Mở đường hầm tới RDS dev, kết nối DBeaver, xem các bảng chính.</li>
+<li>Lấy token bằng tài khoản dev (<code>token.ps1</code>), gọi thử 2 đến 3 API bằng PowerShell.</li>
+<li>Viết một event mẫu, gọi handler ở máy qua VS Code debugger (bài {{n:test}}), đặt breakpoint, đi từng dòng qua một request.</li>
+<li>Chạy Angular ở máy trỏ tới API dev, đăng nhập, thao tác, xem tab Network.</li>
+</ol>
+<aside class="tip"><p>Gặp chỗ nào khó cài / thiếu hướng dẫn, ghi lại cách bạn đã làm được. Cuối ngày gửi thành một PR bổ sung README: đồng đội mới sau bạn sẽ cảm ơn, và đó là PR đầu tiên an toàn nhất.</p></aside>
+
+<h2>6. Task đầu tiên: quy trình an toàn</h2>
+<ol class="steps">
+<li><b>Hiểu yêu cầu</b>: viết lại bằng lời của bạn, hỏi lại nếu mơ hồ: input, output, quyền, lỗi.</li>
+<li><b>Tìm chỗ tương tự</b> đã có trong code và làm theo phong cách đó (đặt tên, cấu trúc lỗi, cách viết SQL). Nhất quán quan trọng hơn "cách hay hơn".</li>
+<li><b>Tạo nhánh</b> theo quy ước: <code>git switch -c feature/TICKET-123-xuat-bao-cao</code>.</li>
+<li><b>Schema</b> thay đổi? Viết migration theo nguyên tắc mở rộng trước (bài {{n:migration-du-lieu}}).</li>
+<li><b>Code + test</b>: route, schema, service, repository, test phân quyền.</li>
+<li><b>Thử ở máy</b> với database dev qua đường hầm, rồi deploy lên môi trường thử (sandbox / dev cá nhân) nếu dự án có.</li>
+<li><b>PR</b>: mô tả làm gì, vì sao, cách thử, ảnh chụp kết quả gọi API, migration có gì. Nhờ người review.</li>
+<li><b>Sau khi merge</b>: theo dõi pipeline, kiểm tra trên dev, xem log 15 phút đầu.</li>
+</ol>
+
+<h2>Những điều không làm trong tháng đầu</h2>
+<ul>
+<li>Không <code>amplify push</code> / <code>sam deploy</code> lên môi trường dùng chung khi chưa hỏi quy trình.</li>
+<li>Không sửa tài nguyên trực tiếp trên Console (timeout, biến môi trường, security group): lần deploy sau sẽ ghi đè và không ai biết vì sao.</li>
+<li>Không chạy lệnh <code>UPDATE</code> / <code>DELETE</code> bằng tay trên database dùng chung mà không có <code>BEGIN</code> và kiểm tra số dòng.</li>
+<li>Không kết nối production nếu task không yêu cầu, không tải dữ liệu thật về máy.</li>
+<li>Không nâng cấp hàng loạt thư viện / runtime trong cùng PR với tính năng.</li>
+<li>Không tắt alarm, không xoá log group, không đổi IAM policy "cho chạy được".</li>
+</ul>
+
+<h2>Câu hỏi nên hỏi team</h2>
+<table>
+<tr><th>Chủ đề</th><th>Câu hỏi</th></tr>
+<tr><td>Quy trình</td><td>Nhánh nào deploy môi trường nào? Ai duyệt prod? Deploy prod vào giờ nào?</td></tr>
+<tr><td>Dữ liệu</td><td>Migration chạy ở đâu, lúc nào? Có dữ liệu mẫu cho dev không? Ai được sửa dữ liệu prod?</td></tr>
+<tr><td>Quy ước API</td><td>Tên trường snake_case hay camelCase? Cấu trúc lỗi chuẩn? Phân trang kiểu gì?</td></tr>
+<tr><td>Vận hành</td><td>Alarm báo về đâu? Khi có sự cố thì ai trực? Có runbook không?</td></tr>
+<tr><td>Lịch sử</td><td>Phần nào của hệ thống "đừng đụng vào"? Vì sao chọn Amplify Gen 1 / SAM / ...? Có nợ kỹ thuật nào đã biết?</td></tr>
+</table>
+
+<h2>Lộ trình 4 tuần gợi ý</h2>
+<table>
+<tr><th>Tuần</th><th>Làm</th><th>Học song song</th></tr>
+<tr><td>1</td><td>Quyền, cài đặt, bản đồ hệ thống, sửa bug nhỏ / bổ sung README / thêm test</td><td>Bài 00 đến 08</td></tr>
+<tr><td>2</td><td>Thêm một API đọc dữ liệu đơn giản, có test</td><td>Bài 09 đến 12</td></tr>
+<tr><td>3</td><td>API có ghi dữ liệu và phân quyền, có migration</td><td>Bài 13 đến 18</td></tr>
+<tr><td>4</td><td>Tự theo dõi deploy, đọc log, xử lý một lỗi production nhỏ cùng đồng đội</td><td>Bài 19 đến 24, bắt đầu dự án bài 25 ở tài khoản cá nhân</td></tr>
+</table>
+
+<quiz q="Ngày thứ hai, bạn thấy timeout của một hàm trên Console là 3 giây và đoán đó là nguyên nhân lỗi. Việc nên làm?">
+- Sửa ngay trên Console thành 30 giây
++ Báo team, sửa trong template / cấu hình Amplify qua một PR để thay đổi được deploy đúng quy trình
+- Xoá hàm và tạo lại
+- Không làm gì
+? Sửa trên Console sẽ bị lần deploy sau ghi đè, và không ai biết vì sao cấu hình thay đổi. Mọi thay đổi hạ tầng đi qua code.
+</quiz>
+
+<details class="ex"><summary>Bản đồ một trang</summary>
+<p>Sau ngày đầu, viết một trang ghi chú về dự án gồm: sơ đồ kiến trúc (vẽ tay cũng được), bảng hàm Lambda và route, cách đọc user trong code, cách kết nối DB từ máy, lệnh build / test / deploy, danh sách câu hỏi còn chưa có câu trả lời. Nhờ một đồng đội đọc lại và sửa chỗ sai.</p>
+<details class="sol"><summary>Khung gợi ý</summary>
+<pre lang="text">
+# Dự án X - ghi chú của tôi
+## Môi trường: dev (111111111111, nhánh develop), prod (333333333333, nhánh main), region ap-southeast-1
+## Kiến trúc: Angular (Amplify Hosting) -> Cognito -> API GW REST (authorizer: IAM qua identity pool) -> Lambda Python 3.12 (VPC) -> RDS Proxy -> Postgres 16
+## Hàm
+| Hàm             | Route                  | File               |
+| apiTasks-dev    | /tasks, /tasks/{proxy+} | amplify/backend/function/apiTasks/src/index.py |
+## Đọc user: core/auth.py -> cognitoAuthenticationProvider -> sub -> bảng users
+## DB từ máy: tunnel.ps1 dev -> localhost:15432, secret dev/app/db
+## Lệnh: pytest | amplify mock function apiTasks | amplify push (chỉ dev, hỏi trước)
+## Câu hỏi còn mở: migration chạy ở đâu? ai duyệt prod?
+</pre>
+</details>
+</details>
