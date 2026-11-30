@@ -1,0 +1,344 @@
+<h2>Bức tranh phía frontend</h2>
+<p>Bạn là người viết Lambda, nhưng để làm task trọn vẹn (thêm API, sửa lỗi 401, lỗi CORS) bạn cần đọc được phía Angular. Trong dự án Amplify, Angular dùng thư viện <code>aws-amplify</code> (phiên bản 6) để:</p>
+<ul>
+<li>Đăng nhập Cognito, giữ và tự làm mới token.</li>
+<li>Gọi REST API (qua Amplify API hoặc qua <code>HttpClient</code> của Angular kèm interceptor gắn token).</li>
+</ul>
+<pre lang="ps">
+npm install aws-amplify @aws-amplify/ui-angular
+</pre>
+
+<h2>Cấu hình Amplify</h2>
+<p>Tuỳ thế hệ Amplify, file cấu hình khác nhau. Tìm trong dự án:</p>
+<table>
+<tr><th>Thế hệ</th><th>File cấu hình FE</th><th>Sinh ra bởi</th></tr>
+<tr><td>Gen 2</td><td><code>amplify_outputs.json</code></td><td><code>npx ampx sandbox</code> hoặc pipeline deploy</td></tr>
+<tr><td>Gen 1</td><td><code>src/aws-exports.js</code> hoặc <code>src/amplifyconfiguration.json</code></td><td><code>amplify push</code> / <code>amplify pull</code></td></tr>
+<tr><td>Tự cấu hình</td><td><code>environment.ts</code></td><td>Bạn viết tay (backend không dựng bằng Amplify, ví dụ SAM)</td></tr>
+</table>
+<pre lang="ts" file="src/main.ts (Gen 2)">
+import { bootstrapApplication } from '@angular/platform-browser';
+import { Amplify } from 'aws-amplify';
+import outputs from '../amplify_outputs.json';
+import { AppComponent } from './app/app.component';
+import { appConfig } from './app/app.config';
+
+Amplify.configure(outputs);
+bootstrapApplication(AppComponent, appConfig).catch((err) => console.error(err));
+</pre>
+<pre lang="ts" file="src/main.ts (tự cấu hình, hợp với API dựng bằng SAM)">
+import { Amplify } from 'aws-amplify';
+import { environment } from './environments/environment';
+
+Amplify.configure({
+  Auth: {
+    Cognito: {
+      userPoolId: environment.userPoolId,          // ap-southeast-1_AbCdEf123
+      userPoolClientId: environment.userPoolClientId,
+      loginWith: { email: true },
+    },
+  },
+});
+</pre>
+<pre lang="ts" file="src/environments/environment.development.ts">
+export const environment = {
+  apiUrl: 'https://abc123.execute-api.ap-southeast-1.amazonaws.com/dev',
+  userPoolId: 'ap-southeast-1_AbCdEf123',
+  userPoolClientId: '4k9h3j2l1m0n9b8v7c6x5z4a3s',
+};
+</pre>
+<aside class="tip"><p>User pool id và client id <b>không phải bí mật</b>, chúng nằm trong mã JS gửi xuống trình duyệt. Bí mật thật (mật khẩu DB, khoá API bên thứ ba) chỉ được nằm ở backend.</p></aside>
+
+<h2>Đăng nhập</h2>
+<h3>Cách nhanh: component Authenticator có sẵn</h3>
+<pre lang="ts" file="src/app/app.component.ts">
+import { Component } from '@angular/core';
+import { AmplifyAuthenticatorModule } from '@aws-amplify/ui-angular';
+import { TaskListComponent } from './tasks/task-list.component';
+
+@Component({
+  selector: 'app-root',
+  standalone: true,
+  imports: [AmplifyAuthenticatorModule, TaskListComponent],
+  template: `
+    <amplify-authenticator [loginMechanisms]="['email']">
+      <ng-template amplifySlot="authenticated" let-user="user" let-signOut="signOut">
+        <header>Xin chào {{ user.signInDetails?.loginId }} <button (click)="signOut()">Đăng xuất</button></header>
+        <app-task-list />
+      </ng-template>
+    </amplify-authenticator>
+  `,
+})
+export class AppComponent {}
+</pre>
+<pre lang="text" file="src/styles.css (thêm dòng đầu)">
+@import '@aws-amplify/ui-angular/theme.css';
+</pre>
+<h3>Cách tự làm form: các hàm của aws-amplify/auth</h3>
+<pre lang="ts" file="src/app/auth/auth.service.ts">
+import { Injectable, signal } from '@angular/core';
+import { fetchAuthSession, fetchUserAttributes, getCurrentUser, signIn, signOut } from 'aws-amplify/auth';
+
+@Injectable({ providedIn: 'root' })
+export class AuthService {
+  readonly email = signal<string | null>(null);
+
+  async login(email: string, password: string) {
+    const res = await signIn({ username: email, password });
+    if (res.nextStep.signInStep !== 'DONE') {
+      // ví dụ CONFIRM_SIGN_UP, CONTINUE_SIGN_IN_WITH_NEW_PASSWORD_REQUIRED: chuyển sang màn hình tương ứng
+      return res.nextStep.signInStep;
+    }
+    await this.loadUser();
+    return 'DONE';
+  }
+
+  async loadUser() {
+    try {
+      await getCurrentUser();
+      const attrs = await fetchUserAttributes();
+      this.email.set(attrs.email ?? null);
+    } catch {
+      this.email.set(null);   // chưa đăng nhập
+    }
+  }
+
+  /** ID token hiện tại, Amplify tự làm mới bằng refresh token nếu đã hết hạn. */
+  async idToken(): Promise<string | undefined> {
+    const session = await fetchAuthSession();
+    return session.tokens?.idToken?.toString();
+  }
+
+  async groups(): Promise<string[]> {
+    const session = await fetchAuthSession();
+    return (session.tokens?.idToken?.payload['cognito:groups'] as string[]) ?? [];
+  }
+
+  logout() {
+    return signOut();
+  }
+}
+</pre>
+
+<h2>Gọi API: cách 1, HttpClient + interceptor</h2>
+<p>Cách tự nhiên với dân Angular: dùng <code>HttpClient</code> như mọi API khác, một interceptor tự gắn token vào request tới API của bạn.</p>
+<pre lang="ts" file="src/app/core/auth.interceptor.ts">
+import { HttpInterceptorFn } from '@angular/common/http';
+import { from, switchMap } from 'rxjs';
+import { fetchAuthSession } from 'aws-amplify/auth';
+import { environment } from '../../environments/environment';
+
+export const authInterceptor: HttpInterceptorFn = (req, next) => {
+  if (!req.url.startsWith(environment.apiUrl)) {
+    return next(req);                       // không gắn token cho request ra domain khác
+  }
+  return from(fetchAuthSession()).pipe(
+    switchMap((session) => {
+      const token = session.tokens?.idToken?.toString();   // REST API + Cognito authorizer dùng ID token
+      return next(token ? req.clone({ setHeaders: { Authorization: token } }) : req);
+    }),
+  );
+};
+</pre>
+<pre lang="ts" file="src/app/app.config.ts">
+import { ApplicationConfig } from '@angular/core';
+import { provideHttpClient, withInterceptors } from '@angular/common/http';
+import { provideRouter } from '@angular/router';
+import { authInterceptor } from './core/auth.interceptor';
+import { errorInterceptor } from './core/error.interceptor';
+import { routes } from './app.routes';
+
+export const appConfig: ApplicationConfig = {
+  providers: [provideRouter(routes), provideHttpClient(withInterceptors([authInterceptor, errorInterceptor]))],
+};
+</pre>
+<pre lang="ts" file="src/app/tasks/task.api.ts">
+import { HttpClient, HttpParams } from '@angular/common/http';
+import { Injectable, inject } from '@angular/core';
+import { environment } from '../../environments/environment';
+
+export interface Task { id: number; title: string; status: 'todo' | 'doing' | 'done'; due_date: string | null; }
+export interface Page<T> { items: T[]; nextCursor: string | null; }
+
+@Injectable({ providedIn: 'root' })
+export class TaskApi {
+  private http = inject(HttpClient);
+  private base = `${environment.apiUrl}/tasks`;
+
+  list(status?: string, cursor?: string) {
+    let params = new HttpParams();
+    if (status) params = params.set('status', status);
+    if (cursor) params = params.set('cursor', cursor);
+    return this.http.get<Page<Task>>(this.base, { params });
+  }
+  create(body: { title: string; due_date?: string }) { return this.http.post<Task>(this.base, body); }
+  update(id: number, body: Partial<Task>) { return this.http.patch<Task>(`${this.base}/${id}`, body); }
+  remove(id: number) { return this.http.delete<void>(`${this.base}/${id}`); }
+}
+</pre>
+
+<h2>Gọi API: cách 2, Amplify REST API</h2>
+<p>Dự án Amplify Gen 1 thường dùng cách này vì API được khai báo trong cấu hình Amplify với tên (<code>apiName</code>), và Amplify tự ký request khi API dùng IAM auth.</p>
+<pre lang="ts">
+import { get, post } from 'aws-amplify/api';
+
+async function listTasks() {
+  const op = get({ apiName: 'tasksApi', path: '/tasks', options: { queryParams: { status: 'todo' } } });
+  const { body, statusCode } = await op.response;
+  return (await body.json()) as unknown as { items: Task[] };
+}
+
+async function createTask(title: string) {
+  const op = post({ apiName: 'tasksApi', path: '/tasks', options: { body: { title } } });
+  return (await op.response).body.json();
+}
+</pre>
+<p>Với API dùng <b>Cognito authorizer</b> (không phải IAM), Amplify không tự gắn token, cần cấu hình header:</p>
+<pre lang="ts" file="src/main.ts (Gen 1 + Cognito authorizer)">
+import { Amplify } from 'aws-amplify';
+import { fetchAuthSession } from 'aws-amplify/auth';
+import config from './amplifyconfiguration.json';
+
+Amplify.configure(config, {
+  API: {
+    REST: {
+      headers: async () => {
+        const token = (await fetchAuthSession()).tokens?.idToken?.toString();
+        return token ? { Authorization: token } : {};
+      },
+    },
+  },
+});
+</pre>
+<aside class="warn"><p>Lỗi Amplify REST trả về là exception có dạng riêng. Lấy status và body lỗi: <code>catch (e) { if (e instanceof ApiError) { const r = e.response; console.log(r?.statusCode, r?.body); } }</code> với <code>ApiError</code> import từ <code>aws-amplify/api</code>.</p></aside>
+
+<h2>Xử lý lỗi từ API thống nhất</h2>
+<p>Backend ở bài {{n:to-chuc-code}} trả lỗi dạng <code>{"error": {"code", "message", "requestId", "details"}}</code>. Một interceptor xử lý chung:</p>
+<pre lang="ts" file="src/app/core/error.interceptor.ts">
+import { HttpErrorResponse, HttpInterceptorFn } from '@angular/common/http';
+import { inject } from '@angular/core';
+import { Router } from '@angular/router';
+import { catchError, throwError } from 'rxjs';
+import { signOut } from 'aws-amplify/auth';
+import { Toast } from '../shared/toast.service';
+
+export const errorInterceptor: HttpInterceptorFn = (req, next) => {
+  const router = inject(Router);
+  const toast = inject(Toast);
+  return next(req).pipe(
+    catchError((err: HttpErrorResponse) => {
+      const apiErr = err.error?.error;
+      if (err.status === 0) {
+        toast.error('Không gọi được API (mạng, CORS, hoặc API trả lỗi không có header CORS). Mở tab Network để xem.');
+      } else if (err.status === 401) {
+        signOut().finally(() => router.navigateByUrl('/login'));
+      } else if (err.status === 403) {
+        toast.error(apiErr?.message ?? 'Bạn không có quyền thực hiện thao tác này');
+      } else if (err.status >= 500) {
+        toast.error(`Lỗi hệ thống. Mã tra cứu: ${apiErr?.requestId ?? err.headers.get('x-amzn-requestid')}`);
+      }
+      return throwError(() => err);   // 400 / 404 / 409 / 422: để component tự hiển thị theo form
+    }),
+  );
+};
+</pre>
+<p>Component hiển thị lỗi từng trường của form từ <code>details</code>:</p>
+<pre lang="ts">
+this.api.create(this.form.getRawValue()).subscribe({
+  next: (t) => this.created.emit(t),
+  error: (err) => {
+    for (const d of err.error?.error?.details ?? []) {
+      this.form.get(d.field)?.setErrors({ server: d.message });
+    }
+  },
+});
+</pre>
+
+<h2>Gỡ lỗi CORS và 401 từ phía trình duyệt</h2>
+<p>Mở DevTools (F12), tab <b>Network</b>, gọi lại API, bấm vào request:</p>
+<table>
+<tr><th>Thấy gì</th><th>Nghĩa là</th><th>Sửa ở đâu</th></tr>
+<tr><td>Request <code>OPTIONS</code> đỏ, status 403 / 401</td><td>Preflight bị authorizer chặn hoặc route OPTIONS chưa có</td><td>API Gateway: bật CORS cho resource, OPTIONS dùng auth NONE, Deploy API</td></tr>
+<tr><td>Request thật status 200 nhưng console báo CORS</td><td>Response thiếu <code>Access-Control-Allow-Origin</code> hoặc giá trị không khớp origin</td><td>Header trong response của Lambda</td></tr>
+<tr><td>Request thật status 502 / 500 + lỗi CORS</td><td>Lambda lỗi, response lỗi không có header CORS</td><td>Log Lambda. Thêm CORS vào Gateway responses DEFAULT_5XX</td></tr>
+<tr><td>Status 401, request headers không có <code>Authorization</code></td><td>Interceptor không gắn token (sai <code>apiUrl</code>, chưa đăng nhập)</td><td>Angular</td></tr>
+<tr><td>Status 401, có <code>Authorization</code></td><td>Sai loại token, token của user pool khác (nhầm môi trường), hết hạn</td><td>Giải mã token (bài {{n:cognito}}), so sánh <code>iss</code> và <code>aud</code> với cấu hình authorizer</td></tr>
+<tr><td>Status 403 <code>Missing Authentication Token</code></td><td>Route / method không tồn tại trên API Gateway</td><td>Kiểm tra đường dẫn, stage, đã Deploy API chưa</td></tr>
+</table>
+<aside class="tip"><p>Chuột phải vào request trong Network, <b>Copy as cURL (cmd)</b>, dán vào terminal để gọi lại y hệt từ máy. Bỏ dần header để biết header nào gây lỗi.</p></aside>
+
+<h3>Tránh CORS khi phát triển ở máy: proxy của Angular</h3>
+<pre lang="json" file="proxy.conf.json">
+{
+  "/api": {
+    "target": "https://abc123.execute-api.ap-southeast-1.amazonaws.com/dev",
+    "secure": true,
+    "changeOrigin": true,
+    "pathRewrite": { "^/api": "" }
+  }
+}
+</pre>
+<pre lang="ps">
+ng serve --proxy-config proxy.conf.json
+</pre>
+<p>Đặt <code>apiUrl: '/api'</code> cho môi trường local, request đi cùng origin với <code>localhost:4200</code>, không có CORS. Vẫn phải cấu hình CORS đúng cho môi trường thật.</p>
+
+<h2>Khi thêm một API mới: checklist hai phía</h2>
+<ol class="steps">
+<li>Backend: route trong Lambda, schema, kiểm quyền, test.</li>
+<li>API Gateway: route và method mới (trong template SAM / Amplify), authorizer, CORS, deploy.</li>
+<li>Frontend: interface TypeScript khớp JSON trả về (tên trường snake_case hay camelCase phải thống nhất), hàm trong service API, xử lý lỗi.</li>
+<li>Thử bằng PowerShell với token thật trước, rồi mới thử trên Angular.</li>
+</ol>
+<aside class="real"><p>Thống nhất kiểu tên trường JSON với đội FE ngay từ đầu. Python quen <code>snake_case</code>, TypeScript quen <code>camelCase</code>. Nếu chọn camelCase cho API, dùng <code>alias_generator=to_camel</code> của pydantic khi xuất JSON thay vì đổi tên tay ở từng chỗ.</p></aside>
+
+<quiz q="Trình duyệt báo lỗi CORS, nhưng trong tab Network request POST có status 502. Kết luận?">
+- Phải bật lại CORS trên API Gateway
++ Lambda đang lỗi, response 502 do API Gateway sinh không có header CORS nên trình duyệt báo CORS
+- Angular cấu hình sai HttpClient
+- Cognito từ chối token
+? Luôn nhìn status code thật. 502 nghĩa là Lambda lỗi hoặc trả sai định dạng, đọc log Lambda.
+</quiz>
+<quiz q="Interceptor gọi fetchAuthSession() trước mỗi request. Khi ID token đã hết hạn thì sao?">
+- Request gửi đi với token hết hạn và nhận 401
++ Amplify tự dùng refresh token lấy token mới rồi mới trả về
+- fetchAuthSession ném lỗi, người dùng phải đăng nhập lại
+- Interceptor bỏ qua header Authorization
+? fetchAuthSession tự làm mới token nếu đã hết hạn và refresh token còn hạn (mặc định 30 ngày).
+</quiz>
+
+<details class="ex"><summary>Màn hình danh sách công việc</summary>
+<p>Trên một dự án Angular mới (<code>npx @angular/cli new tasks-web</code>):</p>
+<ol>
+<li>Cấu hình Amplify với user pool của bạn, dùng <code>amplify-authenticator</code>.</li>
+<li>Viết interceptor, <code>TaskApi</code>, component danh sách có nút "Xem thêm" dùng <code>nextCursor</code>.</li>
+<li>Form tạo công việc hiển thị lỗi từng trường từ <code>details</code> của API.</li>
+<li>Đăng nhập bằng hai tài khoản khác nhau ở hai trình duyệt, kiểm tra mỗi người chỉ thấy công việc của mình.</li>
+</ol>
+<details class="sol"><summary>Gợi ý component</summary>
+<pre lang="ts">
+@Component({
+  selector: 'app-task-list',
+  standalone: true,
+  template: `
+    @for (t of tasks(); track t.id) { <div>{{ t.title }} ({{ t.status }})</div> }
+    @if (next()) { <button (click)="load()">Xem thêm</button> }
+  `,
+})
+export class TaskListComponent implements OnInit {
+  private api = inject(TaskApi);
+  tasks = signal<Task[]>([]);
+  next = signal<string | null>(null);
+
+  ngOnInit() { this.load(); }
+
+  load() {
+    this.api.list(undefined, this.next() ?? undefined).subscribe((p) => {
+      this.tasks.update((cur) => [...cur, ...p.items]);
+      this.next.set(p.nextCursor);
+    });
+  }
+}
+</pre>
+</details>
+</details>

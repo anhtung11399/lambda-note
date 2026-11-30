@@ -35,11 +35,309 @@
     <p class="lead">Cấu hình Amplify trong Angular, đăng nhập, lấy token, HttpInterceptor gắn Authorization, gọi API bằng Amplify REST, xử lý 401 / 403 / CORS.</p>
     <div class="goals"><b>Học xong bài này bạn sẽ:</b><ul><li>Gọi API có xác thực từ Angular</li><li>Hiểu lỗi CORS và sửa ở đúng phía</li><li>Đọc được code FE của dự án</li></ul></div>
   </header>
-  <div class="prose"><p>Bài này đang được viết.</p></div>
+  <div class="prose"><h2 id="buc-tranh-phia-frontend"><a href="#buc-tranh-phia-frontend" class="anchor" aria-hidden="true">#</a>Bức tranh phía frontend</h2>
+<p>Bạn là người viết Lambda, nhưng để làm task trọn vẹn (thêm API, sửa lỗi 401, lỗi CORS) bạn cần đọc được phía Angular. Trong dự án Amplify, Angular dùng thư viện <code>aws-amplify</code> (phiên bản 6) để:</p>
+<ul>
+<li>Đăng nhập Cognito, giữ và tự làm mới token.</li>
+<li>Gọi REST API (qua Amplify API hoặc qua <code>HttpClient</code> của Angular kèm interceptor gắn token).</li>
+</ul>
+<div class="code"><div class="code-h"><span>PowerShell (Windows)</span><button class="copy" type="button">Sao chép</button></div><pre><code><span class="k">npm</span> install <span class="k">aws</span>-<span class="k">amplify</span> @<span class="k">aws</span>-<span class="k">amplify</span>/ui-angular</code></pre></div>
+
+<h2 id="cau-hinh-amplify"><a href="#cau-hinh-amplify" class="anchor" aria-hidden="true">#</a>Cấu hình Amplify</h2>
+<p>Tuỳ thế hệ Amplify, file cấu hình khác nhau. Tìm trong dự án:</p>
+<table>
+<tr><th>Thế hệ</th><th>File cấu hình FE</th><th>Sinh ra bởi</th></tr>
+<tr><td>Gen 2</td><td><code>amplify_outputs.json</code></td><td><code>npx ampx sandbox</code> hoặc pipeline deploy</td></tr>
+<tr><td>Gen 1</td><td><code>src/aws-exports.js</code> hoặc <code>src/amplifyconfiguration.json</code></td><td><code>amplify push</code> / <code>amplify pull</code></td></tr>
+<tr><td>Tự cấu hình</td><td><code>environment.ts</code></td><td>Bạn viết tay (backend không dựng bằng Amplify, ví dụ SAM)</td></tr>
+</table>
+<div class="code"><div class="code-h"><span>src/main.ts (Gen 2)</span><button class="copy" type="button">Sao chép</button></div><pre><code><span class="k">import</span> { bootstrapApplication } <span class="k">from</span> <span class="s">'@angular/platform-browser'</span>;
+<span class="k">import</span> { Amplify } <span class="k">from</span> <span class="s">'aws-amplify'</span>;
+<span class="k">import</span> outputs <span class="k">from</span> <span class="s">'../amplify_outputs.json'</span>;
+<span class="k">import</span> { AppComponent } <span class="k">from</span> <span class="s">'./app/app.component'</span>;
+<span class="k">import</span> { appConfig } <span class="k">from</span> <span class="s">'./app/app.config'</span>;
+
+Amplify.<span class="f">configure</span>(outputs);
+<span class="f">bootstrapApplication</span>(AppComponent, appConfig).<span class="k">catch</span>((err) =&gt; <span class="b">console</span>.<span class="f">error</span>(err));</code></pre></div>
+<div class="code"><div class="code-h"><span>src/main.ts (tự cấu hình, hợp với API dựng bằng SAM)</span><button class="copy" type="button">Sao chép</button></div><pre><code><span class="k">import</span> { Amplify } <span class="k">from</span> <span class="s">'aws-amplify'</span>;
+<span class="k">import</span> { environment } <span class="k">from</span> <span class="s">'./environments/environment'</span>;
+
+Amplify.<span class="f">configure</span>({
+  Auth: {
+    Cognito: {
+      userPoolId: environment.userPoolId,          <span class="c">// ap-southeast-1_AbCdEf123</span>
+      userPoolClientId: environment.userPoolClientId,
+      loginWith: { email: <span class="b">true</span> },
+    },
+  },
+});</code></pre></div>
+<div class="code"><div class="code-h"><span>src/environments/environment.development.ts</span><button class="copy" type="button">Sao chép</button></div><pre><code><span class="k">export</span> <span class="k">const</span> environment = {
+  apiUrl: <span class="s">'https://abc123.execute-api.ap-southeast-1.amazonaws.com/dev'</span>,
+  userPoolId: <span class="s">'ap-southeast-1_AbCdEf123'</span>,
+  userPoolClientId: <span class="s">'4k9h3j2l1m0n9b8v7c6x5z4a3s'</span>,
+};</code></pre></div>
+<aside class="tip"><p>User pool id và client id <b>không phải bí mật</b>, chúng nằm trong mã JS gửi xuống trình duyệt. Bí mật thật (mật khẩu DB, khoá API bên thứ ba) chỉ được nằm ở backend.</p></aside>
+
+<h2 id="dang-nhap"><a href="#dang-nhap" class="anchor" aria-hidden="true">#</a>Đăng nhập</h2>
+<h3>Cách nhanh: component Authenticator có sẵn</h3>
+<div class="code"><div class="code-h"><span>src/app/app.component.ts</span><button class="copy" type="button">Sao chép</button></div><pre><code><span class="k">import</span> { Component } <span class="k">from</span> <span class="s">'@angular/core'</span>;
+<span class="k">import</span> { AmplifyAuthenticatorModule } <span class="k">from</span> <span class="s">'@aws-amplify/ui-angular'</span>;
+<span class="k">import</span> { TaskListComponent } <span class="k">from</span> <span class="s">'./tasks/task-list.component'</span>;
+
+@<span class="f">Component</span>({
+  selector: <span class="s">'app-root'</span>,
+  standalone: <span class="b">true</span>,
+  imports: [AmplifyAuthenticatorModule, TaskListComponent],
+  template: <span class="s">`
+    &lt;amplify-authenticator [loginMechanisms]=&quot;['email']&quot;&gt;
+      &lt;ng-template amplifySlot=&quot;authenticated&quot; let-user=&quot;user&quot; let-signOut=&quot;signOut&quot;&gt;
+        &lt;header&gt;Xin chào {{ user.signInDetails?.loginId }} &lt;button (click)=&quot;signOut()&quot;&gt;Đăng xuất&lt;/button&gt;&lt;/header&gt;
+        &lt;app-task-list /&gt;
+      &lt;/ng-template&gt;
+    &lt;/amplify-authenticator&gt;
+  `</span>,
+})
+<span class="k">export</span> <span class="k">class</span> AppComponent {}</code></pre></div>
+<div class="code"><div class="code-h"><span>src/styles.css (thêm dòng đầu)</span><button class="copy" type="button">Sao chép</button></div><pre><code>@import '@aws-amplify/ui-angular/theme.css';</code></pre></div>
+<h3>Cách tự làm form: các hàm của aws-amplify/auth</h3>
+<div class="code"><div class="code-h"><span>src/app/auth/auth.service.ts</span><button class="copy" type="button">Sao chép</button></div><pre><code><span class="k">import</span> { Injectable, signal } <span class="k">from</span> <span class="s">'@angular/core'</span>;
+<span class="k">import</span> { fetchAuthSession, fetchUserAttributes, getCurrentUser, signIn, signOut } <span class="k">from</span> <span class="s">'aws-amplify/auth'</span>;
+
+@<span class="f">Injectable</span>({ providedIn: <span class="s">'root'</span> })
+<span class="k">export</span> <span class="k">class</span> AuthService {
+  readonly email = signal&lt;<span class="t">string</span> | <span class="t">null</span>&gt;(<span class="t">null</span>);
+
+  <span class="k">async</span> <span class="f">login</span>(email: <span class="t">string</span>, password: <span class="t">string</span>) {
+    <span class="k">const</span> res = <span class="k">await</span> <span class="f">signIn</span>({ username: email, password });
+    <span class="k">if</span> (res.nextStep.signInStep !== <span class="s">'DONE'</span>) {
+      <span class="c">// ví dụ CONFIRM_SIGN_UP, CONTINUE_SIGN_IN_WITH_NEW_PASSWORD_REQUIRED: chuyển sang màn hình tương ứng</span>
+      <span class="k">return</span> res.nextStep.signInStep;
+    }
+    <span class="k">await</span> <span class="k">this</span>.<span class="f">loadUser</span>();
+    <span class="k">return</span> <span class="s">'DONE'</span>;
+  }
+
+  <span class="k">async</span> <span class="f">loadUser</span>() {
+    <span class="k">try</span> {
+      <span class="k">await</span> <span class="f">getCurrentUser</span>();
+      <span class="k">const</span> attrs = <span class="k">await</span> <span class="f">fetchUserAttributes</span>();
+      <span class="k">this</span>.email.<span class="f">set</span>(attrs.email ?? <span class="t">null</span>);
+    } <span class="k">catch</span> {
+      <span class="k">this</span>.email.<span class="f">set</span>(<span class="t">null</span>);   <span class="c">// chưa đăng nhập</span>
+    }
+  }
+
+  <span class="c">/** ID token hiện tại, Amplify tự làm mới bằng refresh token nếu đã hết hạn. */</span>
+  <span class="k">async</span> <span class="f">idToken</span>(): <span class="t">Promise</span>&lt;<span class="t">string</span> | <span class="t">undefined</span>&gt; {
+    <span class="k">const</span> session = <span class="k">await</span> <span class="f">fetchAuthSession</span>();
+    <span class="k">return</span> session.tokens?.idToken?.<span class="f">toString</span>();
+  }
+
+  <span class="k">async</span> <span class="f">groups</span>(): <span class="t">Promise</span>&lt;<span class="t">string</span>[]&gt; {
+    <span class="k">const</span> session = <span class="k">await</span> <span class="f">fetchAuthSession</span>();
+    <span class="k">return</span> (session.tokens?.idToken?.payload[<span class="s">'cognito:groups'</span>] as <span class="t">string</span>[]) ?? [];
+  }
+
+  <span class="f">logout</span>() {
+    <span class="k">return</span> <span class="f">signOut</span>();
+  }
+}</code></pre></div>
+
+<h2 id="goi-api-cach-1-httpclient-interceptor"><a href="#goi-api-cach-1-httpclient-interceptor" class="anchor" aria-hidden="true">#</a>Gọi API: cách 1, HttpClient + interceptor</h2>
+<p>Cách tự nhiên với dân Angular: dùng <code>HttpClient</code> như mọi API khác, một interceptor tự gắn token vào request tới API của bạn.</p>
+<div class="code"><div class="code-h"><span>src/app/core/auth.interceptor.ts</span><button class="copy" type="button">Sao chép</button></div><pre><code><span class="k">import</span> { HttpInterceptorFn } <span class="k">from</span> <span class="s">'@angular/common/http'</span>;
+<span class="k">import</span> { <span class="k">from</span>, switchMap } <span class="k">from</span> <span class="s">'rxjs'</span>;
+<span class="k">import</span> { fetchAuthSession } <span class="k">from</span> <span class="s">'aws-amplify/auth'</span>;
+<span class="k">import</span> { environment } <span class="k">from</span> <span class="s">'../../environments/environment'</span>;
+
+<span class="k">export</span> <span class="k">const</span> authInterceptor: HttpInterceptorFn = (req, next) =&gt; {
+  <span class="k">if</span> (!req.url.<span class="f">startsWith</span>(environment.apiUrl)) {
+    <span class="k">return</span> <span class="f">next</span>(req);                       <span class="c">// không gắn token cho request ra domain khác</span>
+  }
+  <span class="k">return</span> <span class="k">from</span>(<span class="f">fetchAuthSession</span>()).<span class="f">pipe</span>(
+    <span class="f">switchMap</span>((session) =&gt; {
+      <span class="k">const</span> token = session.tokens?.idToken?.<span class="f">toString</span>();   <span class="c">// REST API + Cognito authorizer dùng ID token</span>
+      <span class="k">return</span> <span class="f">next</span>(token ? req.<span class="f">clone</span>({ setHeaders: { Authorization: token } }) : req);
+    }),
+  );
+};</code></pre></div>
+<div class="code"><div class="code-h"><span>src/app/app.config.ts</span><button class="copy" type="button">Sao chép</button></div><pre><code><span class="k">import</span> { ApplicationConfig } <span class="k">from</span> <span class="s">'@angular/core'</span>;
+<span class="k">import</span> { provideHttpClient, withInterceptors } <span class="k">from</span> <span class="s">'@angular/common/http'</span>;
+<span class="k">import</span> { provideRouter } <span class="k">from</span> <span class="s">'@angular/router'</span>;
+<span class="k">import</span> { authInterceptor } <span class="k">from</span> <span class="s">'./core/auth.interceptor'</span>;
+<span class="k">import</span> { errorInterceptor } <span class="k">from</span> <span class="s">'./core/error.interceptor'</span>;
+<span class="k">import</span> { routes } <span class="k">from</span> <span class="s">'./app.routes'</span>;
+
+<span class="k">export</span> <span class="k">const</span> appConfig: ApplicationConfig = {
+  providers: [<span class="f">provideRouter</span>(routes), <span class="f">provideHttpClient</span>(<span class="f">withInterceptors</span>([authInterceptor, errorInterceptor]))],
+};</code></pre></div>
+<div class="code"><div class="code-h"><span>src/app/tasks/task.api.ts</span><button class="copy" type="button">Sao chép</button></div><pre><code><span class="k">import</span> { HttpClient, HttpParams } <span class="k">from</span> <span class="s">'@angular/common/http'</span>;
+<span class="k">import</span> { Injectable, inject } <span class="k">from</span> <span class="s">'@angular/core'</span>;
+<span class="k">import</span> { environment } <span class="k">from</span> <span class="s">'../../environments/environment'</span>;
+
+<span class="k">export</span> <span class="k">interface</span> Task { id: <span class="t">number</span>; title: <span class="t">string</span>; status: <span class="s">'todo'</span> | <span class="s">'doing'</span> | <span class="s">'done'</span>; due_date: <span class="t">string</span> | <span class="t">null</span>; }
+<span class="k">export</span> <span class="k">interface</span> Page&lt;T&gt; { items: T[]; nextCursor: <span class="t">string</span> | <span class="t">null</span>; }
+
+@<span class="f">Injectable</span>({ providedIn: <span class="s">'root'</span> })
+<span class="k">export</span> <span class="k">class</span> TaskApi {
+  private http = <span class="f">inject</span>(HttpClient);
+  private base = <span class="s">`${environment.apiUrl}/tasks`</span>;
+
+  <span class="f">list</span>(status?: <span class="t">string</span>, cursor?: <span class="t">string</span>) {
+    <span class="k">let</span> params = <span class="k">new</span> <span class="f">HttpParams</span>();
+    <span class="k">if</span> (status) params = params.<span class="f">set</span>(<span class="s">'status'</span>, status);
+    <span class="k">if</span> (cursor) params = params.<span class="f">set</span>(<span class="s">'cursor'</span>, cursor);
+    <span class="k">return</span> <span class="k">this</span>.http.get&lt;Page&lt;Task&gt;&gt;(<span class="k">this</span>.base, { params });
+  }
+  <span class="f">create</span>(body: { title: <span class="t">string</span>; due_date?: <span class="t">string</span> }) { <span class="k">return</span> <span class="k">this</span>.http.post&lt;Task&gt;(<span class="k">this</span>.base, body); }
+  <span class="f">update</span>(id: <span class="t">number</span>, body: Partial&lt;Task&gt;) { <span class="k">return</span> <span class="k">this</span>.http.patch&lt;Task&gt;(<span class="s">`${this.base}/${id}`</span>, body); }
+  <span class="f">remove</span>(id: <span class="t">number</span>) { <span class="k">return</span> <span class="k">this</span>.http.delete&lt;<span class="t">void</span>&gt;(<span class="s">`${this.base}/${id}`</span>); }
+}</code></pre></div>
+
+<h2 id="goi-api-cach-2-amplify-rest-api"><a href="#goi-api-cach-2-amplify-rest-api" class="anchor" aria-hidden="true">#</a>Gọi API: cách 2, Amplify REST API</h2>
+<p>Dự án Amplify Gen 1 thường dùng cách này vì API được khai báo trong cấu hình Amplify với tên (<code>apiName</code>), và Amplify tự ký request khi API dùng IAM auth.</p>
+<div class="code"><div class="code-h"><span>TypeScript</span><button class="copy" type="button">Sao chép</button></div><pre><code><span class="k">import</span> { get, post } <span class="k">from</span> <span class="s">'aws-amplify/api'</span>;
+
+<span class="k">async</span> <span class="k">function</span> <span class="f">listTasks</span>() {
+  <span class="k">const</span> op = <span class="f">get</span>({ apiName: <span class="s">'tasksApi'</span>, path: <span class="s">'/tasks'</span>, options: { queryParams: { status: <span class="s">'todo'</span> } } });
+  <span class="k">const</span> { body, statusCode } = <span class="k">await</span> op.response;
+  <span class="k">return</span> (<span class="k">await</span> body.<span class="f">json</span>()) as <span class="t">unknown</span> as { items: Task[] };
+}
+
+<span class="k">async</span> <span class="k">function</span> <span class="f">createTask</span>(title: <span class="t">string</span>) {
+  <span class="k">const</span> op = <span class="f">post</span>({ apiName: <span class="s">'tasksApi'</span>, path: <span class="s">'/tasks'</span>, options: { body: { title } } });
+  <span class="k">return</span> (<span class="k">await</span> op.response).body.<span class="f">json</span>();
+}</code></pre></div>
+<p>Với API dùng <b>Cognito authorizer</b> (không phải IAM), Amplify không tự gắn token, cần cấu hình header:</p>
+<div class="code"><div class="code-h"><span>src/main.ts (Gen 1 + Cognito authorizer)</span><button class="copy" type="button">Sao chép</button></div><pre><code><span class="k">import</span> { Amplify } <span class="k">from</span> <span class="s">'aws-amplify'</span>;
+<span class="k">import</span> { fetchAuthSession } <span class="k">from</span> <span class="s">'aws-amplify/auth'</span>;
+<span class="k">import</span> config <span class="k">from</span> <span class="s">'./amplifyconfiguration.json'</span>;
+
+Amplify.<span class="f">configure</span>(config, {
+  API: {
+    REST: {
+      headers: <span class="k">async</span> () =&gt; {
+        <span class="k">const</span> token = (<span class="k">await</span> <span class="f">fetchAuthSession</span>()).tokens?.idToken?.<span class="f">toString</span>();
+        <span class="k">return</span> token ? { Authorization: token } : {};
+      },
+    },
+  },
+});</code></pre></div>
+<aside class="warn"><p>Lỗi Amplify REST trả về là exception có dạng riêng. Lấy status và body lỗi: <code>catch (e) { if (e instanceof ApiError) { const r = e.response; console.log(r?.statusCode, r?.body); } }</code> với <code>ApiError</code> import từ <code>aws-amplify/api</code>.</p></aside>
+
+<h2 id="xu-ly-loi-tu-api-thong-nhat"><a href="#xu-ly-loi-tu-api-thong-nhat" class="anchor" aria-hidden="true">#</a>Xử lý lỗi từ API thống nhất</h2>
+<p>Backend ở bài 7 trả lỗi dạng <code>{"error": {"code", "message", "requestId", "details"}}</code>. Một interceptor xử lý chung:</p>
+<div class="code"><div class="code-h"><span>src/app/core/error.interceptor.ts</span><button class="copy" type="button">Sao chép</button></div><pre><code><span class="k">import</span> { HttpErrorResponse, HttpInterceptorFn } <span class="k">from</span> <span class="s">'@angular/common/http'</span>;
+<span class="k">import</span> { inject } <span class="k">from</span> <span class="s">'@angular/core'</span>;
+<span class="k">import</span> { Router } <span class="k">from</span> <span class="s">'@angular/router'</span>;
+<span class="k">import</span> { catchError, throwError } <span class="k">from</span> <span class="s">'rxjs'</span>;
+<span class="k">import</span> { signOut } <span class="k">from</span> <span class="s">'aws-amplify/auth'</span>;
+<span class="k">import</span> { Toast } <span class="k">from</span> <span class="s">'../shared/toast.service'</span>;
+
+<span class="k">export</span> <span class="k">const</span> errorInterceptor: HttpInterceptorFn = (req, next) =&gt; {
+  <span class="k">const</span> router = <span class="f">inject</span>(Router);
+  <span class="k">const</span> toast = <span class="f">inject</span>(Toast);
+  <span class="k">return</span> <span class="f">next</span>(req).<span class="f">pipe</span>(
+    <span class="f">catchError</span>((err: HttpErrorResponse) =&gt; {
+      <span class="k">const</span> apiErr = err.error?.error;
+      <span class="k">if</span> (err.status === <span class="n">0</span>) {
+        toast.<span class="f">error</span>(<span class="s">'Không gọi được API (mạng, CORS, hoặc API trả lỗi không có header CORS). Mở tab Network để xem.'</span>);
+      } <span class="k">else</span> <span class="k">if</span> (err.status === <span class="n">401</span>) {
+        <span class="f">signOut</span>().<span class="k">finally</span>(() =&gt; router.<span class="f">navigateByUrl</span>(<span class="s">'/login'</span>));
+      } <span class="k">else</span> <span class="k">if</span> (err.status === <span class="n">403</span>) {
+        toast.<span class="f">error</span>(apiErr?.message ?? <span class="s">'Bạn không có quyền thực hiện thao tác này'</span>);
+      } <span class="k">else</span> <span class="k">if</span> (err.status &gt;= <span class="n">500</span>) {
+        toast.<span class="f">error</span>(<span class="s">`Lỗi hệ thống. Mã tra cứu: ${apiErr?.requestId ?? err.headers.get('x-amzn-requestid')}`</span>);
+      }
+      <span class="k">return</span> <span class="f">throwError</span>(() =&gt; err);   <span class="c">// 400 / 404 / 409 / 422: để component tự hiển thị theo form</span>
+    }),
+  );
+};</code></pre></div>
+<p>Component hiển thị lỗi từng trường của form từ <code>details</code>:</p>
+<div class="code"><div class="code-h"><span>TypeScript</span><button class="copy" type="button">Sao chép</button></div><pre><code><span class="k">this</span>.api.<span class="f">create</span>(<span class="k">this</span>.form.<span class="f">getRawValue</span>()).<span class="f">subscribe</span>({
+  next: (t) =&gt; <span class="k">this</span>.created.<span class="f">emit</span>(t),
+  error: (err) =&gt; {
+    <span class="k">for</span> (<span class="k">const</span> d <span class="k">of</span> err.error?.error?.details ?? []) {
+      <span class="k">this</span>.form.<span class="f">get</span>(d.field)?.<span class="f">setErrors</span>({ server: d.message });
+    }
+  },
+});</code></pre></div>
+
+<h2 id="go-loi-cors-va-401-tu-phia-trinh-duyet"><a href="#go-loi-cors-va-401-tu-phia-trinh-duyet" class="anchor" aria-hidden="true">#</a>Gỡ lỗi CORS và 401 từ phía trình duyệt</h2>
+<p>Mở DevTools (F12), tab <b>Network</b>, gọi lại API, bấm vào request:</p>
+<table>
+<tr><th>Thấy gì</th><th>Nghĩa là</th><th>Sửa ở đâu</th></tr>
+<tr><td>Request <code>OPTIONS</code> đỏ, status 403 / 401</td><td>Preflight bị authorizer chặn hoặc route OPTIONS chưa có</td><td>API Gateway: bật CORS cho resource, OPTIONS dùng auth NONE, Deploy API</td></tr>
+<tr><td>Request thật status 200 nhưng console báo CORS</td><td>Response thiếu <code>Access-Control-Allow-Origin</code> hoặc giá trị không khớp origin</td><td>Header trong response của Lambda</td></tr>
+<tr><td>Request thật status 502 / 500 + lỗi CORS</td><td>Lambda lỗi, response lỗi không có header CORS</td><td>Log Lambda. Thêm CORS vào Gateway responses DEFAULT_5XX</td></tr>
+<tr><td>Status 401, request headers không có <code>Authorization</code></td><td>Interceptor không gắn token (sai <code>apiUrl</code>, chưa đăng nhập)</td><td>Angular</td></tr>
+<tr><td>Status 401, có <code>Authorization</code></td><td>Sai loại token, token của user pool khác (nhầm môi trường), hết hạn</td><td>Giải mã token (bài 13), so sánh <code>iss</code> và <code>aud</code> với cấu hình authorizer</td></tr>
+<tr><td>Status 403 <code>Missing Authentication Token</code></td><td>Route / method không tồn tại trên API Gateway</td><td>Kiểm tra đường dẫn, stage, đã Deploy API chưa</td></tr>
+</table>
+<aside class="tip"><p>Chuột phải vào request trong Network, <b>Copy as cURL (cmd)</b>, dán vào terminal để gọi lại y hệt từ máy. Bỏ dần header để biết header nào gây lỗi.</p></aside>
+
+<h3>Tránh CORS khi phát triển ở máy: proxy của Angular</h3>
+<div class="code"><div class="code-h"><span>proxy.conf.json</span><button class="copy" type="button">Sao chép</button></div><pre><code>{
+  <span class="s">&quot;/api&quot;</span>: {
+    <span class="s">&quot;target&quot;</span>: <span class="s">&quot;https://abc123.execute-api.ap-southeast-1.amazonaws.com/dev&quot;</span>,
+    <span class="s">&quot;secure&quot;</span>: <span class="b">true</span>,
+    <span class="s">&quot;changeOrigin&quot;</span>: <span class="b">true</span>,
+    <span class="s">&quot;pathRewrite&quot;</span>: { <span class="s">&quot;^/api&quot;</span>: <span class="s">&quot;&quot;</span> }
+  }
+}</code></pre></div>
+<div class="code"><div class="code-h"><span>PowerShell (Windows)</span><button class="copy" type="button">Sao chép</button></div><pre><code><span class="k">ng</span> serve --proxy-config proxy.conf.json</code></pre></div>
+<p>Đặt <code>apiUrl: '/api'</code> cho môi trường local, request đi cùng origin với <code>localhost:4200</code>, không có CORS. Vẫn phải cấu hình CORS đúng cho môi trường thật.</p>
+
+<h2 id="khi-them-mot-api-moi-checklist-hai-phia"><a href="#khi-them-mot-api-moi-checklist-hai-phia" class="anchor" aria-hidden="true">#</a>Khi thêm một API mới: checklist hai phía</h2>
+<ol class="steps">
+<li>Backend: route trong Lambda, schema, kiểm quyền, test.</li>
+<li>API Gateway: route và method mới (trong template SAM / Amplify), authorizer, CORS, deploy.</li>
+<li>Frontend: interface TypeScript khớp JSON trả về (tên trường snake_case hay camelCase phải thống nhất), hàm trong service API, xử lý lỗi.</li>
+<li>Thử bằng PowerShell với token thật trước, rồi mới thử trên Angular.</li>
+</ol>
+<aside class="real"><p>Thống nhất kiểu tên trường JSON với đội FE ngay từ đầu. Python quen <code>snake_case</code>, TypeScript quen <code>camelCase</code>. Nếu chọn camelCase cho API, dùng <code>alias_generator=to_camel</code> của pydantic khi xuất JSON thay vì đổi tên tay ở từng chỗ.</p></aside>
+
+<div class="quiz"><p class="qq"><b>Câu hỏi nhanh.</b> Trình duyệt báo lỗi CORS, nhưng trong tab Network request POST có status 502. Kết luận?</p><div class="qo"><button type="button" class="opt">Phải bật lại CORS trên API Gateway</button><button type="button" class="opt" data-ok>Lambda đang lỗi, response 502 do API Gateway sinh không có header CORS nên trình duyệt báo CORS</button><button type="button" class="opt">Angular cấu hình sai HttpClient</button><button type="button" class="opt">Cognito từ chối token</button></div><p class="why" hidden>Luôn nhìn status code thật. 502 nghĩa là Lambda lỗi hoặc trả sai định dạng, đọc log Lambda.</p></div>
+<div class="quiz"><p class="qq"><b>Câu hỏi nhanh.</b> Interceptor gọi fetchAuthSession() trước mỗi request. Khi ID token đã hết hạn thì sao?</p><div class="qo"><button type="button" class="opt">Request gửi đi với token hết hạn và nhận 401</button><button type="button" class="opt" data-ok>Amplify tự dùng refresh token lấy token mới rồi mới trả về</button><button type="button" class="opt">fetchAuthSession ném lỗi, người dùng phải đăng nhập lại</button><button type="button" class="opt">Interceptor bỏ qua header Authorization</button></div><p class="why" hidden>fetchAuthSession tự làm mới token nếu đã hết hạn và refresh token còn hạn (mặc định 30 ngày).</p></div>
+
+<details class="ex"><summary>Màn hình danh sách công việc</summary>
+<p>Trên một dự án Angular mới (<code>npx @angular/cli new tasks-web</code>):</p>
+<ol>
+<li>Cấu hình Amplify với user pool của bạn, dùng <code>amplify-authenticator</code>.</li>
+<li>Viết interceptor, <code>TaskApi</code>, component danh sách có nút "Xem thêm" dùng <code>nextCursor</code>.</li>
+<li>Form tạo công việc hiển thị lỗi từng trường từ <code>details</code> của API.</li>
+<li>Đăng nhập bằng hai tài khoản khác nhau ở hai trình duyệt, kiểm tra mỗi người chỉ thấy công việc của mình.</li>
+</ol>
+<details class="sol"><summary>Gợi ý component</summary>
+<div class="code"><div class="code-h"><span>TypeScript</span><button class="copy" type="button">Sao chép</button></div><pre><code>@<span class="f">Component</span>({
+  selector: <span class="s">'app-task-list'</span>,
+  standalone: <span class="b">true</span>,
+  template: <span class="s">`
+    @for (t of tasks(); track t.id) { &lt;div&gt;{{ t.title }} ({{ t.status }})&lt;/div&gt; }
+    @if (next()) { &lt;button (click)=&quot;load()&quot;&gt;Xem thêm&lt;/button&gt; }
+  `</span>,
+})
+<span class="k">export</span> <span class="k">class</span> TaskListComponent <span class="k">implements</span> OnInit {
+  private api = <span class="f">inject</span>(TaskApi);
+  tasks = signal&lt;Task[]&gt;([]);
+  next = signal&lt;<span class="t">string</span> | <span class="t">null</span>&gt;(<span class="t">null</span>);
+
+  <span class="f">ngOnInit</span>() { <span class="k">this</span>.<span class="f">load</span>(); }
+
+  <span class="f">load</span>() {
+    <span class="k">this</span>.api.<span class="f">list</span>(<span class="t">undefined</span>, <span class="k">this</span>.<span class="f">next</span>() ?? <span class="t">undefined</span>).<span class="f">subscribe</span>((p) =&gt; {
+      <span class="k">this</span>.tasks.<span class="f">update</span>((cur) =&gt; [...cur, ...p.items]);
+      <span class="k">this</span>.next.<span class="f">set</span>(p.nextCursor);
+    });
+  }
+}</code></pre></div>
+</details>
+</details>
+</div>
   <div class="done-box"><button class="done-btn" type="button" data-slug="angular-amplify">Đánh dấu đã học xong bài này</button></div>
   <nav class="pn"><a class="prev" href="phan-quyen-api.html"><small>Bài trước</small>Bảo vệ API: authorizer, claims và phân quyền</a><a class="next" href="dong-goi.html"><small>Bài tiếp theo</small>Đóng gói thư viện trên Windows: zip, layer, container</a></nav>
 </article></main>
-  
+  <nav class="toc" aria-label="Trong bài này"><div class="toc-h">Trong bài này</div><a href="#buc-tranh-phia-frontend">Bức tranh phía frontend</a><a href="#cau-hinh-amplify">Cấu hình Amplify</a><a href="#dang-nhap">Đăng nhập</a><a href="#goi-api-cach-1-httpclient-interceptor">Gọi API: cách 1, HttpClient + interceptor</a><a href="#goi-api-cach-2-amplify-rest-api">Gọi API: cách 2, Amplify REST API</a><a href="#xu-ly-loi-tu-api-thong-nhat">Xử lý lỗi từ API thống nhất</a><a href="#go-loi-cors-va-401-tu-phia-trinh-duyet">Gỡ lỗi CORS và 401 từ phía trình duyệt</a><a href="#khi-them-mot-api-moi-checklist-hai-phia">Khi thêm một API mới: checklist hai phía</a></nav>
 </div>
 </body>
 </html>

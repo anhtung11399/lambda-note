@@ -35,11 +35,305 @@
     <p class="lead">template.yaml, sam build, sam local trên Windows, sam deploy, nhiều môi trường, tham số, output. So sánh nhanh với CDK, Serverless Framework, Terraform.</p>
     <div class="goals"><b>Học xong bài này bạn sẽ:</b><ul><li>Mô tả API + Lambda + quyền bằng SAM</li><li>Chạy API ở máy bằng sam local</li><li>Deploy nhiều môi trường an toàn</li></ul></div>
   </header>
-  <div class="prose"><p>Bài này đang được viết.</p></div>
+  <div class="prose"><h2 id="vi-sao-can-ha-tang-dang-code"><a href="#vi-sao-can-ha-tang-dang-code" class="anchor" aria-hidden="true">#</a>Vì sao cần hạ tầng dạng code</h2>
+<p>Đến giờ bạn đã tạo Lambda, API Gateway, authorizer, quyền IAM, VPC bằng Console và CLI. Làm lại y hệt cho staging và production bằng tay là công thức của sai sót. <b>Infrastructure as Code</b> (IaC): mô tả toàn bộ tài nguyên trong một file, nằm trong Git, deploy bằng một lệnh, giống nhau ở mọi môi trường.</p>
+<table>
+<tr><th>Công cụ</th><th>Viết bằng</th><th>Ghi chú</th></tr>
+<tr><td><b>AWS SAM</b></td><td>YAML (mở rộng CloudFormation)</td><td>Chuyên cho serverless, ngắn gọn, có <code>sam local</code> chạy thử ở máy. Bài này dùng SAM</td></tr>
+<tr><td>AWS CDK</td><td>TypeScript, Python...</td><td>Viết hạ tầng bằng ngôn ngữ lập trình. Amplify Gen 2 xây trên CDK</td></tr>
+<tr><td>Amplify CLI Gen 1</td><td>Lệnh hỏi đáp, sinh CloudFormation JSON</td><td>Bài 18</td></tr>
+<tr><td>Serverless Framework</td><td>YAML</td><td>Phổ biến trước đây, bản v4 yêu cầu giấy phép cho tổ chức lớn</td></tr>
+<tr><td>Terraform / OpenTofu</td><td>HCL</td><td>Đa nền tảng, công ty có đội hạ tầng hay dùng</td></tr>
+</table>
+<p>SAM và CDK đều sinh ra <b>CloudFormation</b>: dịch vụ của AWS nhận một bản mô tả (template) và tạo / sửa / xoá tài nguyên cho khớp. Một lần deploy là một <b>stack</b>.</p>
+
+<h2 id="cau-truc-du-an-sam"><a href="#cau-truc-du-an-sam" class="anchor" aria-hidden="true">#</a>Cấu trúc dự án SAM</h2>
+<div class="code"><div class="code-h"><span>tasks-api/</span><button class="copy" type="button">Sao chép</button></div><pre><code>tasks-api/
+├── template.yaml           # mô tả hạ tầng
+├── samconfig.toml          # cấu hình deploy cho từng môi trường
+├── src/                    # code Lambda (CodeUri)
+│   ├── app.py
+│   ├── requirements.txt    # SAM tự cài khi sam build
+│   └── ...
+├── events/                 # event mẫu để chạy thử
+│   └── list_tasks.json
+└── tests/</code></pre></div>
+<div class="code"><div class="code-h"><span>PowerShell (Windows)</span><button class="copy" type="button">Sao chép</button></div><pre><code><span class="c"># Tạo nhanh khung dự án mẫu (tuỳ chọn)</span>
+<span class="k">sam</span> init --runtime python3.<span class="n">13</span> --architecture arm64 --app-template hello-world --name tasks-api --no-tracing --no-application-insights</code></pre></div>
+
+<h2 id="template-yaml-day-du-cho-api-cua-ban"><a href="#template-yaml-day-du-cho-api-cua-ban" class="anchor" aria-hidden="true">#</a>template.yaml đầy đủ cho API của bạn</h2>
+<div class="code"><div class="code-h"><span>template.yaml</span><button class="copy" type="button">Sao chép</button></div><pre><code>AWSTemplateFormatVersion: <span class="s">&quot;2010-09-09&quot;</span>
+Transform: AWS::Serverless-<span class="n">2016</span>-<span class="n">10</span>-<span class="n">31</span>
+Description: Tasks API - Lambda Python + API Gateway + Cognito + RDS
+
+Parameters:
+  Stage:
+    Type: String
+    AllowedValues: [dev, staging, prod]
+  UserPoolArn:
+    Type: String
+  DbHost:
+    Type: String
+  DbName:
+    Type: String
+    Default: appdb
+  DbSecretArn:
+    Type: String
+  PrivateSubnetIds:
+    Type: List&lt;AWS::EC2::Subnet::Id&gt;
+  LambdaSecurityGroupId:
+    Type: AWS::EC2::SecurityGroup::Id
+  AllowOrigin:
+    Type: String
+    Default: <span class="s">&quot;http://localhost:4200&quot;</span>
+
+Conditions:
+  IsProd: !Equals [!Ref Stage, prod]
+
+Globals:
+  Function:
+    Runtime: python3.<span class="n">13</span>
+    Architectures: [arm64]
+    MemorySize: <span class="n">1024</span>
+    Timeout: <span class="n">20</span>
+    Tracing: Active
+    LoggingConfig:
+      LogFormat: JSON
+    Environment:
+      Variables:
+        STAGE: !Ref Stage
+        POWERTOOLS_SERVICE_NAME: tasks-api
+        POWERTOOLS_METRICS_NAMESPACE: QuanLyCongViec
+        ALLOW_ORIGIN: !Ref AllowOrigin
+        DB_HOST: !Ref DbHost
+        DB_NAME: !Ref DbName
+        DB_SECRET_ARN: !Ref DbSecretArn
+    VpcConfig:
+      SubnetIds: !Ref PrivateSubnetIds
+      SecurityGroupIds: [!Ref LambdaSecurityGroupId]
+
+Resources:
+  TasksApi:
+    Type: AWS::Serverless::Api
+    Properties:
+      Name: !Sub tasks-api-${Stage}
+      StageName: !Ref Stage
+      TracingEnabled: <span class="b">true</span>
+      Cors:
+        AllowOrigin: !Sub <span class="s">&quot;'${AllowOrigin}'&quot;</span>
+        AllowHeaders: <span class="s">&quot;'Content-Type,Authorization'&quot;</span>
+        AllowMethods: <span class="s">&quot;'GET,POST,PATCH,DELETE,OPTIONS'&quot;</span>
+        MaxAge: <span class="s">&quot;'600'&quot;</span>
+      Auth:
+        DefaultAuthorizer: CognitoAuth
+        AddDefaultAuthorizerToCorsPreflight: <span class="b">false</span>     <span class="c"># OPTIONS không cần token</span>
+        Authorizers:
+          CognitoAuth:
+            UserPoolArn: !Ref UserPoolArn
+      GatewayResponses:                                <span class="c"># lỗi 4xx / 5xx do API Gateway sinh ra cũng có CORS</span>
+        DEFAULT_4XX:
+          ResponseParameters:
+            Headers:
+              Access-Control-Allow-Origin: !Sub <span class="s">&quot;'${AllowOrigin}'&quot;</span>
+        DEFAULT_5XX:
+          ResponseParameters:
+            Headers:
+              Access-Control-Allow-Origin: !Sub <span class="s">&quot;'${AllowOrigin}'&quot;</span>
+
+  TasksFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: !Sub tasks-api-${Stage}
+      CodeUri: src/
+      Handler: app.handler
+      Policies:
+        - VPCAccessPolicy: {}
+        - AWSSecretsManagerGetSecretValuePolicy:
+            SecretArn: !Ref DbSecretArn
+      Events:
+        Root:
+          Type: Api
+          Properties: { RestApiId: !Ref TasksApi, Path: /tasks, Method: ANY }
+        Proxy:
+          Type: Api
+          Properties: { RestApiId: !Ref TasksApi, Path: /tasks/{proxy+}, Method: ANY }
+        Me:
+          Type: Api
+          Properties: { RestApiId: !Ref TasksApi, Path: /me, Method: GET }
+
+  TasksFunctionLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub /aws/lambda/tasks-api-${Stage}
+      RetentionInDays: !If [IsProd, <span class="n">90</span>, <span class="n">14</span>]           <span class="c"># không giữ log mãi mãi (tốn tiền)</span>
+
+  MigrateFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: !Sub tasks-migrate-${Stage}
+      CodeUri: migrate/
+      Handler: app.handler
+      Timeout: <span class="n">600</span>
+      Policies:
+        - VPCAccessPolicy: {}
+        - AWSSecretsManagerGetSecretValuePolicy:
+            SecretArn: !Ref DbSecretArn
+
+Outputs:
+  ApiUrl:
+    Description: URL gốc của API
+    Value: !Sub https://${TasksApi}.execute-api.${AWS::Region}.amazonaws.com/${Stage}
+  FunctionName:
+    Value: !Ref TasksFunction</code></pre></div>
+<table>
+<tr><th>Phần</th><th>Ý nghĩa</th></tr>
+<tr><td><code>Transform</code></td><td>Báo CloudFormation đây là template SAM, các kiểu <code>AWS::Serverless::*</code> sẽ được mở rộng thành tài nguyên thật (Lambda, role, API Gateway, permission...)</td></tr>
+<tr><td><code>Parameters</code></td><td>Giá trị khác nhau theo môi trường, truyền vào lúc deploy</td></tr>
+<tr><td><code>Globals</code></td><td>Cấu hình chung cho mọi hàm, đỡ lặp</td></tr>
+<tr><td><code>Policies</code></td><td>Quyền của execution role. <code>VPCAccessPolicy</code>, <code>AWSSecretsManagerGetSecretValuePolicy</code> là <b>policy template</b> có sẵn của SAM, viết ngắn mà quyền vẫn hẹp</td></tr>
+<tr><td><code>Events</code></td><td>Nguồn gọi hàm. <code>Type: Api</code> tạo route trên API Gateway và cấp quyền cho API Gateway gọi hàm</td></tr>
+<tr><td><code>!Ref</code>, <code>!Sub</code>, <code>!If</code></td><td>Hàm nội tại của CloudFormation: lấy giá trị tham số / tài nguyên, ghép chuỗi, điều kiện</td></tr>
+<tr><td><code>Outputs</code></td><td>Giá trị in ra sau khi deploy (URL API), stack khác hoặc pipeline đọc được</td></tr>
+</table>
+<aside class="warn"><p>Giá trị CORS trong SAM phải có <b>dấu nháy đơn bên trong nháy kép</b>: <code>"'*'"</code>. Thiếu nháy đơn là deploy lỗi hoặc header sai. Đây là lỗi mọi người đều gặp một lần.</p></aside>
+
+<h2 id="sam-build"><a href="#sam-build" class="anchor" aria-hidden="true">#</a>sam build</h2>
+<div class="code"><div class="code-h"><span>PowerShell (Windows)</span><button class="copy" type="button">Sao chép</button></div><pre><code><span class="k">sam</span> validate --lint        <span class="c"># kiểm tra template</span>
+<span class="k">sam</span> build                  <span class="c"># cài requirements.txt (bản Windows nếu không dùng container!)</span>
+<span class="k">sam</span> build --use-container  <span class="c"># khuyên dùng trên Windows: build trong image Linux giống Lambda</span></code></pre></div>
+<p>Kết quả nằm ở <code>.aws-sam/build/</code>, mỗi hàm một thư mục đã có đủ thư viện. Thêm <code>.aws-sam/</code> vào <code>.gitignore</code>.</p>
+<aside class="warn"><p><code>sam build</code> không có <code>--use-container</code> sẽ chạy pip trên Windows, gặp đúng vấn đề wheel Windows ở bài 16 với psycopg, pydantic. Trên Windows, gần như luôn dùng <code>--use-container</code> (cần Docker Desktop đang chạy).</p></aside>
+
+<h2 id="chay-o-may"><a href="#chay-o-may" class="anchor" aria-hidden="true">#</a>Chạy ở máy</h2>
+<h3>sam local invoke: gọi hàm với một event</h3>
+<div class="code"><div class="code-h"><span>PowerShell (Windows)</span><button class="copy" type="button">Sao chép</button></div><pre><code><span class="k">sam</span> local generate-event apigateway <span class="k">aws</span>-proxy --method GET --path tasks &gt; events\raw.json   <span class="c"># event mẫu để sửa</span>
+<span class="k">sam</span> local invoke TasksFunction -e events\list_tasks.json --env-vars env.local.json</code></pre></div>
+<div class="code"><div class="code-h"><span>env.local.json</span><button class="copy" type="button">Sao chép</button></div><pre><code>{
+  <span class="s">&quot;TasksFunction&quot;</span>: {
+    <span class="s">&quot;DB_HOST&quot;</span>: <span class="s">&quot;host.docker.internal&quot;</span>,
+    <span class="s">&quot;DB_PORT&quot;</span>: <span class="s">&quot;15432&quot;</span>,
+    <span class="s">&quot;DB_SECRET_ARN&quot;</span>: <span class="s">&quot;arn:aws:secretsmanager:ap-southeast-1:111111111111:secret:rds!db-1234-AbCd&quot;</span>,
+    <span class="s">&quot;POWERTOOLS_SERVICE_NAME&quot;</span>: <span class="s">&quot;tasks-api-local&quot;</span>
+  }
+}</code></pre></div>
+<aside class="tip"><p>Hàm chạy trong container Docker, nên <code>localhost</code> là chính container đó. Muốn tới đường hầm SSM đang mở trên máy Windows (cổng 15432), dùng host <code>host.docker.internal</code>. Container cần thông tin đăng nhập AWS để đọc secret: SAM tự truyền profile của bạn (thêm <code>--profile duan-dev</code> nếu cần).</p></aside>
+<h3>sam local start-api: chạy cả API ở cổng 3000</h3>
+<div class="code"><div class="code-h"><span>PowerShell (Windows)</span><button class="copy" type="button">Sao chép</button></div><pre><code><span class="k">sam</span> local start-api --env-vars env.local.json --warm-containers EAGER
+Invoke-RestMethod http://<span class="n">127.0</span>.<span class="n">0.1</span>:<span class="n">3000</span>/tasks</code></pre></div>
+<aside class="warn"><p><code>sam local start-api</code> <b>không giả lập Cognito authorizer</b>: event không có <code>claims</code>, code đọc user sẽ trả 401. Có hai cách: dùng <code>sam local invoke</code> với event mẫu có sẵn <code>claims</code>, hoặc cho code đọc một biến môi trường chỉ có ở local (ví dụ <code>LOCAL_FAKE_SUB</code>) khi không có claims. Nếu làm cách hai, đảm bảo biến đó <b>không bao giờ</b> tồn tại trên môi trường thật.</p></aside>
+
+<h2 id="sam-deploy"><a href="#sam-deploy" class="anchor" aria-hidden="true">#</a>sam deploy</h2>
+<p>Lần đầu dùng chế độ hỏi đáp, SAM lưu câu trả lời vào <code>samconfig.toml</code>:</p>
+<div class="code"><div class="code-h"><span>PowerShell (Windows)</span><button class="copy" type="button">Sao chép</button></div><pre><code><span class="k">sam</span> deploy --guided --config-env dev --profile duan-dev</code></pre></div>
+<div class="term sim" role="img" aria-label="Terminal — kết quả minh hoạ"><div class="term-h"><i></i><i></i><i></i><span>Terminal — kết quả minh hoạ</span><b class="term-sim">Mô phỏng</b></div><pre>        Stack Name [sam-app]: tasks-api-dev
+        AWS Region [ap-southeast-1]:
+        Parameter Stage []: dev
+        Parameter UserPoolArn []: arn:aws:cognito-idp:ap-southeast-1:111111111111:userpool/ap-southeast-1_AbCdEf123
+        Parameter DbHost []: appdb-dev.cxxxx.ap-southeast-1.rds.amazonaws.com
+        ...
+        Confirm changes before deploy [y/N]: y
+        Allow SAM CLI IAM role creation [Y/n]: Y
+        TasksFunction has no authentication. Is this okay? [y/N]: y
+        Save arguments to configuration file [Y/n]: Y
+
+CloudFormation stack changeset
+-------------------------------------------------------------------------------------------------
+Operation                LogicalResourceId                    ResourceType
+-------------------------------------------------------------------------------------------------
++ Add                    TasksApi                             AWS::ApiGateway::RestApi
++ Add                    TasksFunction                        AWS::Lambda::Function
++ Add                    TasksFunctionRole                    AWS::IAM::Role
++ Add                    TasksFunctionProxyPermissionStage    AWS::Lambda::Permission
+...
+Deploy this changeset? [y/N]: y
+
+Successfully created/updated stack - tasks-api-dev in ap-southeast-1
+
+Outputs
+-------------------------------------------------------------------------------------------------
+Key                 ApiUrl
+Value               https://abc123.execute-api.ap-southeast-1.amazonaws.com/dev</pre></div>
+<p>Câu "has no authentication" xuất hiện vì SAM không biết <code>DefaultAuthorizer</code> đã bảo vệ route, trả lời <code>y</code> là được. Luôn đọc bảng <b>changeset</b> trước khi đồng ý: dòng <code>- Delete</code> hay <code>* Modify ... Replacement: True</code> với database hoặc user pool là tín hiệu nguy hiểm.</p>
+<div class="code"><div class="code-h"><span>samconfig.toml</span><button class="copy" type="button">Sao chép</button></div><pre><code>version = <span class="n">0.1</span>
+
+[default.global.parameters]
+region = <span class="s">&quot;ap-southeast-1&quot;</span>
+
+[default.build.parameters]
+use_container = <span class="b">true</span>
+cached = <span class="b">true</span>
+parallel = <span class="b">true</span>
+
+[dev.deploy.parameters]
+stack_name = <span class="s">&quot;tasks-api-dev&quot;</span>
+profile = <span class="s">&quot;duan-dev&quot;</span>
+resolve_s3 = <span class="b">true</span>
+capabilities = <span class="s">&quot;CAPABILITY_IAM&quot;</span>
+confirm_changeset = <span class="b">false</span>
+parameter_overrides = <span class="s">&quot;Stage=dev UserPoolArn=arn:aws:cognito-idp:ap-southeast-1:111111111111:userpool/ap-southeast-1_AbCdEf123 DbHost=appdb-dev.cxxxx.ap-southeast-1.rds.amazonaws.com DbSecretArn=arn:aws:secretsmanager:... PrivateSubnetIds=subnet-0aaa,subnet-0bbb LambdaSecurityGroupId=sg-0lambda AllowOrigin=http://localhost:4200&quot;</span>
+
+[prod.deploy.parameters]
+stack_name = <span class="s">&quot;tasks-api-prod&quot;</span>
+profile = <span class="s">&quot;duan-prod&quot;</span>
+resolve_s3 = <span class="b">true</span>
+capabilities = <span class="s">&quot;CAPABILITY_IAM&quot;</span>
+confirm_changeset = <span class="b">true</span>
+parameter_overrides = <span class="s">&quot;Stage=prod ... AllowOrigin=https://app.congty.vn&quot;</span></code></pre></div>
+<p>Từ lần sau:</p>
+<div class="code"><div class="code-h"><span>PowerShell (Windows)</span><button class="copy" type="button">Sao chép</button></div><pre><code><span class="k">sam</span> build; <span class="k">sam</span> deploy --config-env dev</code></pre></div>
+
+<h2 id="lenh-hang-ngay"><a href="#lenh-hang-ngay" class="anchor" aria-hidden="true">#</a>Lệnh hằng ngày</h2>
+<div class="code"><div class="code-h"><span>PowerShell (Windows)</span><button class="copy" type="button">Sao chép</button></div><pre><code><span class="k">sam</span> logs -n TasksFunction --stack-name tasks-api-dev --tail            <span class="c"># xem log</span>
+<span class="k">sam</span> sync --stack-name tasks-api-dev --watch --config-env dev           <span class="c"># sửa code là tự đẩy lên (CHỈ dùng ở dev)</span>
+<span class="k">sam</span> list endpoints --stack-name tasks-api-dev                           <span class="c"># liệt kê URL</span>
+<span class="k">sam</span> list stack-outputs --stack-name tasks-api-dev
+<span class="k">sam</span> delete --stack-name tasks-api-dev                                  <span class="c"># xoá cả stack (cẩn thận)</span></code></pre></div>
+<aside class="warn"><p><code>sam sync</code> bỏ qua CloudFormation khi chỉ đổi code để cập nhật nhanh, làm stack "lệch" khỏi template. Chỉ dùng cho môi trường dev cá nhân, không dùng cho môi trường chung hay production.</p></aside>
+
+<h2 id="khi-deploy-loi"><a href="#khi-deploy-loi" class="anchor" aria-hidden="true">#</a>Khi deploy lỗi</h2>
+<p>CloudFormation tạo tài nguyên lần lượt. Một tài nguyên lỗi, cả stack <b>rollback</b> về trạng thái trước. Lỗi thật nằm ở sự kiện <code>CREATE_FAILED</code> / <code>UPDATE_FAILED</code> <b>đầu tiên</b>, không phải dòng cuối:</p>
+<div class="code"><div class="code-h"><span>PowerShell (Windows)</span><button class="copy" type="button">Sao chép</button></div><pre><code><span class="k">aws</span> cloudformation describe-stack-events --stack-name tasks-api-dev `
+  --query <span class="s">&quot;StackEvents[?contains(ResourceStatus,'FAILED')].[Timestamp,LogicalResourceId,ResourceStatusReason]&quot;</span> --output table</code></pre></div>
+<table>
+<tr><th>Lỗi</th><th>Cách xử lý</th></tr>
+<tr><td><code>... already exists</code> (log group, tên hàm)</td><td>Tài nguyên cùng tên đã được tạo tay hoặc bởi stack khác. Xoá tài nguyên cũ hoặc đổi tên</td></tr>
+<tr><td>Stack kẹt <code>UPDATE_ROLLBACK_FAILED</code></td><td>Console CloudFormation, Stack actions, <b>Continue update rollback</b>, có thể chọn bỏ qua tài nguyên lỗi</td></tr>
+<tr><td><code>ROLLBACK_COMPLETE</code> ở lần tạo đầu</td><td>Stack không sửa được nữa, phải <code>sam delete</code> rồi deploy lại</td></tr>
+<tr><td><code>is not authorized to perform: iam:PassRole</code></td><td>Role của bạn / pipeline thiếu quyền, nhờ admin</td></tr>
+<tr><td>Hàm trong VPC deploy rất lâu</td><td>Bình thường lần đầu (tạo ENI). Xoá stack có hàm VPC cũng có thể mất 20 đến 40 phút để giải phóng ENI</td></tr>
+</table>
+
+<h2 id="doc-template-cua-du-an-co-san"><a href="#doc-template-cua-du-an-co-san" class="anchor" aria-hidden="true">#</a>Đọc template của dự án có sẵn</h2>
+<ol class="steps">
+<li>Tìm <code>Resources</code> có <code>Type: AWS::Serverless::Function</code>: đó là các hàm, <code>CodeUri</code> chỉ thư mục code, <code>Handler</code> chỉ hàm vào.</li>
+<li>Xem <code>Events</code> của từng hàm để biết route nào gọi hàm nào.</li>
+<li>Xem <code>Policies</code> để biết hàm được làm gì.</li>
+<li>Xem <code>Parameters</code> và <code>samconfig.toml</code> để biết mỗi môi trường khác nhau ở đâu.</li>
+<li>Chạy <code>sam build</code> rồi xem <code>.aws-sam/build/template.yaml</code> nếu muốn thấy template đã được mở rộng.</li>
+</ol>
+
+<div class="quiz"><p class="qq"><b>Câu hỏi nhanh.</b> Bạn chạy sam build trên Windows (không có --use-container), deploy thành công nhưng hàm báo No module named 'psycopg_binary'. Vì sao?</p><div class="qo"><button type="button" class="opt" data-ok>sam build đã cài wheel Windows của psycopg, Lambda Linux không dùng được</button><button type="button" class="opt">Template thiếu Layers</button><button type="button" class="opt">Runtime sai</button><button type="button" class="opt">Quên sam validate</button></div><p class="why" hidden>Không có --use-container, sam build dùng pip trên máy bạn. Dùng sam build --use-container để có bản Linux.</p></div>
+<div class="quiz"><p class="qq"><b>Câu hỏi nhanh.</b> sam local start-api trả 401 cho mọi request dù code đúng. Nguyên nhân?</p><div class="qo"><button type="button" class="opt">Docker chưa chạy</button><button type="button" class="opt" data-ok>sam local không chạy Cognito authorizer nên event không có claims, code đọc user báo chưa đăng nhập</button><button type="button" class="opt">Thiếu CORS</button><button type="button" class="opt">Sai cổng</button></div><p class="why" hidden>Kiểm tra token là việc của API Gateway thật. Ở local, dùng sam local invoke với event có sẵn claims.</p></div>
+
+<details class="ex"><summary>Đưa API công việc lên bằng SAM</summary>
+<ol>
+<li>Viết <code>template.yaml</code> như trên cho API ở chặng 3 và 4 (tasks + projects + me).</li>
+<li><code>sam build --use-container</code>, <code>sam deploy --guided --config-env dev</code>.</li>
+<li>Gọi migrate bằng <code>aws lambda invoke</code>, lấy token bằng <code>token.ps1</code>, gọi API.</li>
+<li>Thêm tham số <code>LogRetention</code> và route <code>/projects</code>, deploy lại, đọc changeset.</li>
+</ol>
+<details class="sol"><summary>Gợi ý kiểm tra sau deploy</summary>
+<div class="code"><div class="code-h"><span>PowerShell (Windows)</span><button class="copy" type="button">Sao chép</button></div><pre><code>$API = <span class="k">aws</span> cloudformation describe-stacks --stack-name tasks-api-dev `
+  --query <span class="s">&quot;Stacks[0].Outputs[?OutputKey=='ApiUrl'].OutputValue&quot;</span> --output text
+.\token.ps1 -Email an@example.com
+Invoke-RestMethod <span class="s">&quot;$API/me&quot;</span> -Headers @{ Authorization = $ID_TOKEN }</code></pre></div>
+</details>
+</details>
+</div>
   <div class="done-box"><button class="done-btn" type="button" data-slug="sam">Đánh dấu đã học xong bài này</button></div>
   <nav class="pn"><a class="prev" href="dong-goi.html"><small>Bài trước</small>Đóng gói thư viện trên Windows: zip, layer, container</a><a class="next" href="amplify-backend.html"><small>Bài tiếp theo</small>Lambda Python trong dự án Amplify (Gen 1 và Gen 2)</a></nav>
 </article></main>
-  
+  <nav class="toc" aria-label="Trong bài này"><div class="toc-h">Trong bài này</div><a href="#vi-sao-can-ha-tang-dang-code">Vì sao cần hạ tầng dạng code</a><a href="#cau-truc-du-an-sam">Cấu trúc dự án SAM</a><a href="#template-yaml-day-du-cho-api-cua-ban">template.yaml đầy đủ cho API của bạn</a><a href="#sam-build">sam build</a><a href="#chay-o-may">Chạy ở máy</a><a href="#sam-deploy">sam deploy</a><a href="#lenh-hang-ngay">Lệnh hằng ngày</a><a href="#khi-deploy-loi">Khi deploy lỗi</a><a href="#doc-template-cua-du-an-co-san">Đọc template của dự án có sẵn</a></nav>
 </div>
 </body>
 </html>

@@ -35,11 +35,264 @@
     <p class="lead">Cognito authorizer, JWT authorizer, IAM authorization của Amplify, đọc user trong Lambda, phân quyền theo nhóm và theo dữ liệu, đồng bộ user vào RDS.</p>
     <div class="goals"><b>Học xong bài này bạn sẽ:</b><ul><li>Lấy được user hiện tại trong mọi kiểu authorizer</li><li>Chặn người dùng xem dữ liệu của người khác</li><li>Đồng bộ user Cognito với bảng users</li></ul></div>
   </header>
-  <div class="prose"><p>Bài này đang được viết.</p></div>
+  <div class="prose"><h2 id="xac-thuc-va-phan-quyen"><a href="#xac-thuc-va-phan-quyen" class="anchor" aria-hidden="true">#</a>Xác thực và phân quyền</h2>
+<ul>
+<li><b>Xác thực</b> (authentication): bạn là ai? Cognito + authorizer của API Gateway lo phần này.</li>
+<li><b>Phân quyền</b> (authorization): bạn được làm gì? Phần lớn nằm trong <b>code Lambda</b> của bạn, vì chỉ code mới biết "công việc 42 thuộc về ai".</li>
+</ul>
+<figure class="dg"><svg viewBox="0 0 971.28 86" style="min-width:600px;max-width:971.28px" role="img" aria-label="Hai lớp kiểm tra"><g class="nd fe"><rect x="10" y="10" width="156" height="66" rx="10"/><text x="88" y="48" class="tt" text-anchor="middle">Request + token</text></g><line x1="168" y1="43" x2="232" y2="43" class="ln" marker-end="url(#ar)"/><text x="201" y="34" class="tl" text-anchor="middle">lớp 1</text><g class="nd ext"><rect x="236" y="10" width="214.8" height="66" rx="10"/><text x="343.4" y="40" class="tt" text-anchor="middle">API Gateway authorizer</text><text x="343.4" y="58" class="ts" text-anchor="middle">token hợp lệ?</text></g><line x1="452.8" y1="43" x2="516.8" y2="43" class="ln" marker-end="url(#ar)"/><text x="485.8" y="34" class="tl" text-anchor="middle">lớp 2</text><g class="nd go"><rect x="520.8" y="10" width="254.48000000000002" height="66" rx="10"/><text x="648.04" y="40" class="tt" text-anchor="middle">Lambda</text><text x="648.04" y="58" class="ts" text-anchor="middle">được làm việc này với dữ liệu này?</text></g><line x1="777.28" y1="43" x2="841.28" y2="43" class="ln" marker-end="url(#ar)"/><text x="810.28" y="34" class="tl" text-anchor="middle">đúng</text><g class="nd db"><rect x="845.28" y="10" width="116" height="66" rx="10"/><text x="903.28" y="48" class="tt" text-anchor="middle">RDS</text></g></svg><figcaption>Hai lớp kiểm tra</figcaption></figure>
+
+<h2 id="cac-kieu-authorizer"><a href="#cac-kieu-authorizer" class="anchor" aria-hidden="true">#</a>Các kiểu authorizer</h2>
+<table>
+<tr><th>Kiểu</th><th>Loại API</th><th>Lambda nhận user ở đâu</th></tr>
+<tr><td><b>Cognito User Pool authorizer</b></td><td>REST API</td><td><code>event["requestContext"]["authorizer"]["claims"]</code></td></tr>
+<tr><td><b>JWT authorizer</b> (issuer là Cognito)</td><td>HTTP API</td><td><code>event["requestContext"]["authorizer"]["jwt"]["claims"]</code></td></tr>
+<tr><td><b>IAM</b> (AWS_IAM, request ký SigV4 bằng credentials từ identity pool)</td><td>Cả hai. <b>Amplify Gen 1 REST API hay dùng</b></td><td><code>event["requestContext"]["identity"]["cognitoAuthenticationProvider"]</code></td></tr>
+<tr><td><b>Lambda authorizer</b> (custom)</td><td>Cả hai</td><td><code>event["requestContext"]["authorizer"]</code>, các khoá do bạn tự trả trong <code>context</code></td></tr>
+</table>
+
+<h3>Cấu hình Cognito authorizer cho REST API</h3>
+<ol class="steps">
+<li>API Gateway, chọn API, <b>Authorizers</b>, <b>Create authorizer</b>. Type: <b>Cognito</b>, chọn user pool, Token source: <code>Authorization</code>.</li>
+<li>Vào từng method (GET /tasks...), <b>Method request</b>, Edit, Authorization: chọn authorizer vừa tạo. Để OAuth scopes trống (dùng ID token).</li>
+<li>Method <b>OPTIONS</b> (preflight CORS) phải để <b>NONE</b>, vì trình duyệt không gửi token khi preflight.</li>
+<li><b>Deploy API</b>.</li>
+</ol>
+<div class="term sim" role="img" aria-label="Terminal — kết quả minh hoạ"><div class="term-h"><i></i><i></i><i></i><span>Terminal — kết quả minh hoạ</span><b class="term-sim">Mô phỏng</b></div><pre><span class="t-ps">PS C:\code&gt; </span><span class="t-c">curl.exe -s -i &quot;$API/tasks&quot;</span>
+HTTP/1.1 401 Unauthorized
+Content-Type: application/json
+x-amzn-ErrorType: UnauthorizedException
+
+{&quot;message&quot;:&quot;Unauthorized&quot;}
+
+<span class="t-ps">PS C:\code&gt; </span><span class="t-c">curl.exe -s &quot;$API/tasks&quot; -H &quot;Authorization: $ID_TOKEN&quot;</span>
+{&quot;items&quot;: [{&quot;id&quot;: 1, &quot;title&quot;: &quot;Học Cognito&quot;, &quot;status&quot;: &quot;todo&quot;}]}</pre></div>
+<aside class="tip"><p>REST API Cognito authorizer nhận token <b>có hoặc không có</b> tiền tố <code>Bearer </code> tuỳ cấu hình; nhiều dự án Amplify gửi token trần. Nếu FE gửi <code>Bearer eyJ...</code> mà bị 401, thử gửi không có tiền tố. JWT authorizer của HTTP API nhận <code>Bearer &lt;token&gt;</code>.</p></aside>
+
+<h2 id="doc-user-hien-tai-trong-moi-truong-hop"><a href="#doc-user-hien-tai-trong-moi-truong-hop" class="anchor" aria-hidden="true">#</a>Đọc user hiện tại trong mọi trường hợp</h2>
+<p>Viết một hàm duy nhất, đặt ở <code>core/auth.py</code>, mọi route gọi nó:</p>
+<div class="code"><div class="code-h"><span>src/core/auth.py</span><button class="copy" type="button">Sao chép</button></div><pre><code><span class="k">from</span> dataclasses <span class="k">import</span> <span class="b">dataclass</span>
+
+<span class="k">from</span> core.errors <span class="k">import</span> Unauthorized
+
+
+@<span class="b">dataclass</span>(frozen=<span class="k">True</span>)
+<span class="k">class</span> CurrentUser:
+    sub: <span class="t">str</span>
+    email: <span class="t">str</span> | <span class="k">None</span>
+    groups: frozenset[<span class="t">str</span>]
+    claims: <span class="t">dict</span>
+
+    <span class="k">def</span> <span class="f">is_in</span>(<span class="b">self</span>, *groups: <span class="t">str</span>) -&gt; <span class="t">bool</span>:
+        <span class="k">return</span> <span class="b">any</span>(g <span class="k">in</span> <span class="b">self</span>.groups <span class="k">for</span> g <span class="k">in</span> groups)
+
+
+<span class="k">def</span> <span class="f">_groups</span>(raw) -&gt; frozenset[<span class="t">str</span>]:
+    <span class="k">if</span> <span class="k">not</span> raw:
+        <span class="k">return</span> <span class="f">frozenset</span>()
+    <span class="k">if</span> <span class="b">isinstance</span>(raw, <span class="t">list</span>):
+        <span class="k">return</span> <span class="f">frozenset</span>(raw)
+    <span class="c"># REST API: &quot;admin,member&quot; | HTTP API: &quot;[admin member]&quot;</span>
+    <span class="k">return</span> <span class="f">frozenset</span>(x <span class="k">for</span> x <span class="k">in</span> raw.<span class="f">strip</span>(<span class="s">&quot;[]&quot;</span>).<span class="f">replace</span>(<span class="s">&quot;,&quot;</span>, <span class="s">&quot; &quot;</span>).<span class="f">split</span>() <span class="k">if</span> x)
+
+
+<span class="k">def</span> <span class="f">user_from_event</span>(event: <span class="t">dict</span>) -&gt; CurrentUser:
+    ctx = event.<span class="f">get</span>(<span class="s">&quot;requestContext&quot;</span>) <span class="k">or</span> {}
+    authz = ctx.<span class="f">get</span>(<span class="s">&quot;authorizer&quot;</span>) <span class="k">or</span> {}
+
+    claims = authz.<span class="f">get</span>(<span class="s">&quot;claims&quot;</span>) <span class="k">or</span> (authz.<span class="f">get</span>(<span class="s">&quot;jwt&quot;</span>) <span class="k">or</span> {}).<span class="f">get</span>(<span class="s">&quot;claims&quot;</span>)
+    <span class="k">if</span> claims <span class="k">and</span> claims.<span class="f">get</span>(<span class="s">&quot;sub&quot;</span>):
+        <span class="k">return</span> <span class="f">CurrentUser</span>(claims[<span class="s">&quot;sub&quot;</span>], claims.<span class="f">get</span>(<span class="s">&quot;email&quot;</span>), <span class="f">_groups</span>(claims.<span class="f">get</span>(<span class="s">&quot;cognito:groups&quot;</span>)), claims)
+
+    <span class="c"># IAM auth qua identity pool (Amplify Gen 1):</span>
+    <span class="c"># &quot;cognito-idp.ap-southeast-1.amazonaws.com/ap-southeast-1_AbCdEf123,cognito-idp.ap-southeast-1.amazonaws.com/ap-southeast-1_AbCdEf123:CognitoSignIn:8c2f6a1e-...&quot;</span>
+    provider = (ctx.<span class="f">get</span>(<span class="s">&quot;identity&quot;</span>) <span class="k">or</span> {}).<span class="f">get</span>(<span class="s">&quot;cognitoAuthenticationProvider&quot;</span>)
+    <span class="k">if</span> provider <span class="k">and</span> <span class="s">&quot;:CognitoSignIn:&quot;</span> <span class="k">in</span> provider:
+        sub = provider.<span class="f">rsplit</span>(<span class="s">&quot;:CognitoSignIn:&quot;</span>, <span class="n">1</span>)[<span class="n">1</span>]
+        <span class="k">return</span> <span class="f">CurrentUser</span>(sub, <span class="k">None</span>, <span class="f">frozenset</span>(), {})   <span class="c"># không có email / nhóm: tra trong DB nếu cần</span>
+
+    <span class="k">raise</span> <span class="f">Unauthorized</span>(<span class="s">&quot;Chưa đăng nhập&quot;</span>)</code></pre></div>
+<aside class="real"><p>Với IAM auth, Lambda chỉ biết <code>sub</code>, không có email hay nhóm. Nhiều dự án Amplify Gen 1 giải quyết bằng cách: (1) đổi sang Cognito authorizer bằng <code>amplify override api</code>, hoặc (2) lưu vai trò trong bảng <code>users</code> ở RDS và tra theo <code>sub</code>, hoặc (3) gọi <code>cognito-idp admin_list_groups_for_user</code> (chậm, cần cache). Hỏi team dự án đang theo cách nào.</p></aside>
+
+<h2 id="phan-quyen-theo-nhom-vai-tro"><a href="#phan-quyen-theo-nhom-vai-tro" class="anchor" aria-hidden="true">#</a>Phân quyền theo nhóm (vai trò)</h2>
+<div class="code"><div class="code-h"><span>src/core/auth.py (thêm)</span><button class="copy" type="button">Sao chép</button></div><pre><code><span class="k">import</span> functools
+
+<span class="k">from</span> core.errors <span class="k">import</span> Forbidden
+
+
+<span class="k">def</span> <span class="f">require_groups</span>(get_user, *groups: <span class="t">str</span>):
+    <span class="s">&quot;&quot;&quot;Decorator cho route: chỉ người thuộc một trong các nhóm mới được gọi.
+    get_user: hàm không tham số trả về CurrentUser của request hiện tại.&quot;&quot;&quot;</span>
+    <span class="k">def</span> <span class="f">deco</span>(fn):
+        @functools.<span class="f">wraps</span>(fn)
+        <span class="k">def</span> <span class="f">wrapper</span>(*args, **kwargs):
+            user = <span class="f">get_user</span>()
+            <span class="k">if</span> <span class="k">not</span> user.<span class="f">is_in</span>(*groups):
+                <span class="k">raise</span> <span class="f">Forbidden</span>(<span class="s">f&quot;Cần quyền {' hoặc '.join(groups)}&quot;</span>)
+            <span class="k">return</span> <span class="f">fn</span>(*args, **kwargs)
+        <span class="k">return</span> wrapper
+    <span class="k">return</span> deco</code></pre></div>
+<div class="code"><div class="code-h"><span>src/routes/admin.py</span><button class="copy" type="button">Sao chép</button></div><pre><code><span class="k">from</span> aws_lambda_powertools.event_handler.api_gateway <span class="k">import</span> Router
+
+<span class="k">from</span> core.auth <span class="k">import</span> require_groups, user_from_event
+
+router = <span class="f">Router</span>()
+
+
+<span class="k">def</span> <span class="f">current_user</span>():
+    <span class="k">return</span> <span class="f">user_from_event</span>(router.current_event.raw_event)
+
+
+@router.<span class="f">get</span>(<span class="s">&quot;/users&quot;</span>)
+@<span class="f">require_groups</span>(current_user, <span class="s">&quot;admin&quot;</span>)
+<span class="k">def</span> <span class="f">list_users</span>():
+    <span class="k">return</span> {<span class="s">&quot;items&quot;</span>: user_repo.<span class="f">list_all</span>()}</code></pre></div>
+<aside class="warn"><p>Ẩn nút "Xoá" trên Angular với người không phải admin là <b>trải nghiệm</b>, không phải <b>bảo mật</b>. Ai cũng có thể gọi API bằng curl với token của mình. Mọi kiểm tra quyền phải có ở Lambda.</p></aside>
+
+<h2 id="phan-quyen-theo-du-lieu-lo-hong-so-mot-cua-api"><a href="#phan-quyen-theo-du-lieu-lo-hong-so-mot-cua-api" class="anchor" aria-hidden="true">#</a>Phân quyền theo dữ liệu: lỗ hổng số một của API</h2>
+<p>OWASP xếp <b>Broken Object Level Authorization</b> (BOLA, còn gọi IDOR) là lỗ hổng API phổ biến nhất: người dùng A đổi id trên URL và đọc được dữ liệu của người dùng B.</p>
+<div class="code bad"><div class="code-h"><span>Python</span><span class="mark bad">Sai / nguy hiểm</span><button class="copy" type="button">Sao chép</button></div><pre><code>@app.<span class="f">get</span>(<span class="s">&quot;/tasks/&lt;task_id&gt;&quot;</span>)
+<span class="k">def</span> <span class="f">get_task</span>(task_id: <span class="t">int</span>):
+    <span class="k">return</span> repo.<span class="f">get</span>(task_id)          <span class="c"># ai đăng nhập cũng xem được mọi task, chỉ cần đoán id</span></code></pre></div>
+<div class="code good"><div class="code-h"><span>Python</span><span class="mark good">Đúng / nên làm</span><button class="copy" type="button">Sao chép</button></div><pre><code>@app.<span class="f">get</span>(<span class="s">&quot;/tasks/&lt;task_id&gt;&quot;</span>)
+<span class="k">def</span> <span class="f">get_task</span>(task_id: <span class="t">int</span>):
+    user = <span class="f">current_user</span>()
+    task = db.<span class="f">fetch_one</span>(<span class="s">&quot;SELECT * FROM tasks WHERE id = %s AND owner_id = %s&quot;</span>, (task_id, user.sub))
+    <span class="k">if</span> task <span class="k">is</span> <span class="k">None</span>:
+        <span class="k">raise</span> <span class="f">NotFoundError</span>(<span class="s">&quot;Không có công việc&quot;</span>)   <span class="c"># 404 cho cả trường hợp &quot;có nhưng không phải của bạn&quot;</span>
+    <span class="k">return</span> task</code></pre></div>
+<p>Quy tắc: <b>mọi truy vấn dữ liệu của người dùng đều có điều kiện sở hữu</b> (<code>owner_id = sub</code>, hoặc thông qua bảng thành viên). Đưa điều kiện vào câu SQL tốt hơn lấy ra rồi mới kiểm, vì không thể quên bước kiểm.</p>
+
+<h3>Dữ liệu chia sẻ: bảng thành viên</h3>
+<p>Thực tế công việc thuộc <b>dự án</b>, dự án có nhiều thành viên với vai trò khác nhau:</p>
+<div class="code"><div class="code-h"><span>SQL</span><button class="copy" type="button">Sao chép</button></div><pre><code><span class="k">CREATE</span> <span class="k">TABLE</span> project_members (
+    project_id <span class="t">BIGINT</span> <span class="k">NOT</span> <span class="k">NULL</span> <span class="k">REFERENCES</span> projects(id) <span class="k">ON</span> <span class="k">DELETE</span> <span class="k">CASCADE</span>,
+    user_id    <span class="t">UUID</span>   <span class="k">NOT</span> <span class="k">NULL</span> <span class="k">REFERENCES</span> users(id),
+    role       <span class="t">TEXT</span>   <span class="k">NOT</span> <span class="k">NULL</span> <span class="k">CHECK</span> (role <span class="k">IN</span> (<span class="s">'owner'</span>, <span class="s">'editor'</span>, <span class="s">'viewer'</span>)),
+    <span class="k">PRIMARY</span> <span class="k">KEY</span> (project_id, user_id)
+);</code></pre></div>
+<div class="code"><div class="code-h"><span>src/services/access.py</span><button class="copy" type="button">Sao chép</button></div><pre><code><span class="k">from</span> core.errors <span class="k">import</span> Forbidden, NotFound
+<span class="k">import</span> db
+
+RANK = {<span class="s">&quot;viewer&quot;</span>: <span class="n">1</span>, <span class="s">&quot;editor&quot;</span>: <span class="n">2</span>, <span class="s">&quot;owner&quot;</span>: <span class="n">3</span>}
+
+
+<span class="k">def</span> <span class="f">require_project_role</span>(user, project_id: <span class="t">int</span>, at_least: <span class="t">str</span>) -&gt; <span class="t">str</span>:
+    <span class="s">&quot;&quot;&quot;Trả về vai trò của user trong dự án, ném lỗi nếu không đủ quyền.&quot;&quot;&quot;</span>
+    <span class="k">if</span> user.<span class="f">is_in</span>(<span class="s">&quot;admin&quot;</span>):
+        <span class="k">return</span> <span class="s">&quot;owner&quot;</span>
+    row = db.<span class="f">fetch_one</span>(
+        <span class="s">&quot;SELECT role FROM project_members WHERE project_id = %s AND user_id = %s&quot;</span>,
+        (project_id, user.sub),
+    )
+    <span class="k">if</span> row <span class="k">is</span> <span class="k">None</span>:
+        <span class="k">raise</span> <span class="f">NotFound</span>(<span class="s">&quot;Không có dự án&quot;</span>)                       <span class="c"># không tiết lộ dự án có tồn tại</span>
+    <span class="k">if</span> RANK[row[<span class="s">&quot;role&quot;</span>]] &lt; RANK[at_least]:
+        <span class="k">raise</span> <span class="f">Forbidden</span>(<span class="s">f&quot;Cần quyền {at_least} trong dự án&quot;</span>)
+    <span class="k">return</span> row[<span class="s">&quot;role&quot;</span>]
+
+
+<span class="k">def</span> <span class="f">visible_tasks_sql</span>() -&gt; <span class="t">str</span>:
+    <span class="s">&quot;&quot;&quot;Điều kiện SQL: chỉ task của dự án mà user là thành viên.&quot;&quot;&quot;</span>
+    <span class="k">return</span> <span class="s">&quot;project_id IN (SELECT project_id FROM project_members WHERE user_id = %(uid)s)&quot;</span></code></pre></div>
+<div class="code"><div class="code-h"><span>src/routes/tasks.py (đoạn)</span><button class="copy" type="button">Sao chép</button></div><pre><code>@router.<span class="f">patch</span>(<span class="s">&quot;/&lt;task_id&gt;&quot;</span>)
+<span class="k">def</span> <span class="f">update_task</span>(task_id: <span class="t">int</span>, data: TaskUpdate):
+    user = <span class="f">current_user</span>()
+    task = repo.<span class="f">get</span>(task_id)
+    <span class="k">if</span> task <span class="k">is</span> <span class="k">None</span>:
+        <span class="k">raise</span> <span class="f">NotFound</span>(<span class="s">&quot;Không có công việc&quot;</span>)
+    <span class="f">require_project_role</span>(user, task[<span class="s">&quot;project_id&quot;</span>], at_least=<span class="s">&quot;editor&quot;</span>)
+    <span class="k">return</span> repo.<span class="f">update</span>(task_id, data.<span class="f">model_dump</span>(exclude_unset=<span class="k">True</span>))</code></pre></div>
+
+<h2 id="dong-bo-nguoi-dung-cognito-voi-bang-users"><a href="#dong-bo-nguoi-dung-cognito-voi-bang-users" class="anchor" aria-hidden="true">#</a>Đồng bộ người dùng Cognito với bảng users</h2>
+<p>Bảng <code>users</code> trong RDS dùng <code>sub</code> làm khoá chính. Có ba cách đảm bảo mỗi người dùng Cognito có một dòng:</p>
+<table>
+<tr><th>Cách</th><th>Ưu</th><th>Nhược</th></tr>
+<tr><td>Trigger <b>post confirmation</b> (bài 13)</td><td>Tạo ngay khi đăng ký</td><td>Không chạy với user tạo bằng admin không qua xác nhận, user import, user đăng nhập Google lần đầu (có trigger riêng)</td></tr>
+<tr><td><b>Upsert khi gọi API lần đầu</b></td><td>Luôn đúng, không cần trigger</td><td>Thêm một truy vấn (có thể cache theo môi trường)</td></tr>
+<tr><td>Kết hợp cả hai</td><td>An toàn nhất</td><td></td></tr>
+</table>
+<div class="code"><div class="code-h"><span>src/services/users.py</span><button class="copy" type="button">Sao chép</button></div><pre><code><span class="k">import</span> db
+
+_seen: <span class="t">set</span>[<span class="t">str</span>] = <span class="t">set</span>()     <span class="c"># cache theo môi trường: sub đã đảm bảo có trong DB (không chứa dữ liệu riêng tư)</span>
+
+
+<span class="k">def</span> <span class="f">ensure_user</span>(user) -&gt; <span class="k">None</span>:
+    <span class="k">if</span> user.sub <span class="k">in</span> _seen:
+        <span class="k">return</span>
+    db.<span class="f">execute</span>(
+        <span class="s">&quot;&quot;&quot;INSERT INTO users (id, email) VALUES (%s, %s)
+           ON CONFLICT (id) DO UPDATE SET email = COALESCE(EXCLUDED.email, users.email), last_seen_at = now()&quot;&quot;&quot;</span>,
+        (user.sub, user.email),
+    )
+    _seen.<span class="f">add</span>(user.sub)</code></pre></div>
+<p>Gọi <code>ensure_user(user)</code> trong hàm lấy user hiện tại là xong. Bộ nhớ <code>_seen</code> chỉ chứa id, giống nhau với mọi request nên an toàn để ở mức module.</p>
+
+<h2 id="endpoint-me-thu-angular-can-dau-tien"><a href="#endpoint-me-thu-angular-can-dau-tien" class="anchor" aria-hidden="true">#</a>Endpoint /me: thứ Angular cần đầu tiên</h2>
+<div class="code"><div class="code-h"><span>Python</span><button class="copy" type="button">Sao chép</button></div><pre><code>@app.<span class="f">get</span>(<span class="s">&quot;/me&quot;</span>)
+<span class="k">def</span> <span class="f">me</span>():
+    user = <span class="f">current_user</span>()
+    <span class="f">ensure_user</span>(user)
+    profile = db.<span class="f">fetch_one</span>(<span class="s">&quot;SELECT id, email, display_name, created_at FROM users WHERE id = %s&quot;</span>, (user.sub,))
+    projects = db.<span class="f">fetch_all</span>(
+        <span class="s">&quot;&quot;&quot;SELECT p.id, p.name, m.role FROM project_members m JOIN projects p ON p.id = m.project_id
+           WHERE m.user_id = %s ORDER BY p.name&quot;&quot;&quot;</span>,
+        (user.sub,),
+    )
+    <span class="k">return</span> {**profile, <span class="s">&quot;groups&quot;</span>: <span class="b">sorted</span>(user.groups), <span class="s">&quot;projects&quot;</span>: projects}</code></pre></div>
+<p>Angular gọi <code>/me</code> sau khi đăng nhập để biết hiển thị menu nào, dự án nào. Backend vẫn tự kiểm quyền ở mọi API khác.</p>
+
+<h2 id="test-phan-quyen"><a href="#test-phan-quyen" class="anchor" aria-hidden="true">#</a>Test phân quyền</h2>
+<p>Mỗi API có dữ liệu riêng tư cần ít nhất ba test: chủ sở hữu được phép, người khác bị từ chối (404 / 403), chưa đăng nhập bị 401.</p>
+<div class="code"><div class="code-h"><span>tests/test_access.py</span><button class="copy" type="button">Sao chép</button></div><pre><code><span class="k">import</span> json
+
+<span class="k">import</span> app
+
+<span class="k">def</span> <span class="f">event</span>(method, path, sub=<span class="k">None</span>, body=<span class="k">None</span>, groups=<span class="s">&quot;&quot;</span>):
+    e = {<span class="s">&quot;httpMethod&quot;</span>: method, <span class="s">&quot;path&quot;</span>: path, <span class="s">&quot;resource&quot;</span>: path, <span class="s">&quot;headers&quot;</span>: {}, <span class="s">&quot;body&quot;</span>: json.<span class="f">dumps</span>(body) <span class="k">if</span> body <span class="k">else</span> <span class="k">None</span>,
+         <span class="s">&quot;requestContext&quot;</span>: {<span class="s">&quot;requestId&quot;</span>: <span class="s">&quot;test&quot;</span>, <span class="s">&quot;authorizer&quot;</span>: {}}}
+    <span class="k">if</span> sub:
+        e[<span class="s">&quot;requestContext&quot;</span>][<span class="s">&quot;authorizer&quot;</span>][<span class="s">&quot;claims&quot;</span>] = {<span class="s">&quot;sub&quot;</span>: sub, <span class="s">&quot;cognito:groups&quot;</span>: groups}
+    <span class="k">return</span> e
+
+
+<span class="k">def</span> <span class="f">test_nguoi_khac_khong_xem_duoc</span>(seed_task):           <span class="c"># seed_task: fixture tạo task của user &quot;A&quot;</span>
+    r = app.<span class="f">handler</span>(<span class="f">event</span>(<span class="s">&quot;GET&quot;</span>, <span class="s">f&quot;/tasks/{seed_task['id']}&quot;</span>, sub=<span class="s">&quot;B&quot;</span>), <span class="k">None</span>)
+    <span class="k">assert</span> r[<span class="s">&quot;statusCode&quot;</span>] == <span class="n">404</span>
+
+
+<span class="k">def</span> <span class="f">test_chua_dang_nhap</span>():
+    r = app.<span class="f">handler</span>(<span class="f">event</span>(<span class="s">&quot;GET&quot;</span>, <span class="s">&quot;/tasks&quot;</span>), <span class="k">None</span>)
+    <span class="k">assert</span> r[<span class="s">&quot;statusCode&quot;</span>] == <span class="n">401</span></code></pre></div>
+<p>Bài 19 hướng dẫn dựng fixture với database thật.</p>
+
+<div class="quiz"><p class="qq"><b>Câu hỏi nhanh.</b> Người dùng gọi GET /tasks/42 nhưng task 42 thuộc người khác. API nên trả gì?</p><div class="qo"><button type="button" class="opt">200 với dữ liệu, vì người dùng đã đăng nhập</button><button type="button" class="opt" data-ok>404 (hoặc 403), tuyệt đối không trả dữ liệu</button><button type="button" class="opt">401</button><button type="button" class="opt">500</button></div><p class="why" hidden>Đã đăng nhập (không phải 401) nhưng không có quyền với đối tượng này. Nhiều hệ thống chọn 404 để không tiết lộ id đó có tồn tại.</p></div>
+<div class="quiz"><p class="qq"><b>Câu hỏi nhanh.</b> REST API của Amplify Gen 1 dùng IAM authorization. Lambda lấy sub của người dùng ở đâu?</p><div class="qo"><button type="button" class="opt">event.requestContext.authorizer.claims.sub</button><button type="button" class="opt" data-ok>event.requestContext.identity.cognitoAuthenticationProvider, phần sau ':CognitoSignIn:'</button><button type="button" class="opt">Header Authorization</button><button type="button" class="opt">event.body</button></div><p class="why" hidden>Với IAM auth, request được ký bằng credentials từ identity pool. Thông tin user pool nằm trong chuỗi cognitoAuthenticationProvider.</p></div>
+
+<details class="ex"><summary>Phân quyền cho API dự án</summary>
+<p>Dùng bảng <code>project_members</code>:</p>
+<ul>
+<li><code>POST /projects</code>: tạo dự án, người tạo thành <code>owner</code> (trong cùng transaction).</li>
+<li><code>POST /projects/{id}/members</code>: chỉ <code>owner</code> được thêm thành viên với vai trò <code>editor</code> / <code>viewer</code>.</li>
+<li><code>GET /projects/{id}/tasks</code>: <code>viewer</code> trở lên.</li>
+<li>Viết test cho: viewer không thêm được thành viên, người ngoài nhận 404.</li>
+</ul>
+<details class="sol"><summary>Gợi ý tạo dự án</summary>
+<div class="code"><div class="code-h"><span>Python</span><button class="copy" type="button">Sao chép</button></div><pre><code><span class="k">def</span> <span class="f">create_project</span>(user, name: <span class="t">str</span>) -&gt; <span class="t">dict</span>:
+    conn = db.<span class="f">get_conn</span>()
+    <span class="k">with</span> conn.<span class="f">transaction</span>():
+        p = conn.<span class="f">execute</span>(<span class="s">&quot;INSERT INTO projects (owner_id, name) VALUES (%s, %s) RETURNING id, name&quot;</span>,
+                         (user.sub, name)).<span class="f">fetchone</span>()
+        conn.<span class="f">execute</span>(<span class="s">&quot;INSERT INTO project_members (project_id, user_id, role) VALUES (%s, %s, 'owner')&quot;</span>,
+                     (p[<span class="s">&quot;id&quot;</span>], user.sub))
+    <span class="k">return</span> p</code></pre></div>
+</details>
+</details>
+</div>
   <div class="done-box"><button class="done-btn" type="button" data-slug="phan-quyen-api">Đánh dấu đã học xong bài này</button></div>
   <nav class="pn"><a class="prev" href="cognito.html"><small>Bài trước</small>Cognito: user pool, token và nhóm</a><a class="next" href="angular-amplify.html"><small>Bài tiếp theo</small>Angular gọi API Lambda qua Amplify</a></nav>
 </article></main>
-  
+  <nav class="toc" aria-label="Trong bài này"><div class="toc-h">Trong bài này</div><a href="#xac-thuc-va-phan-quyen">Xác thực và phân quyền</a><a href="#cac-kieu-authorizer">Các kiểu authorizer</a><a href="#doc-user-hien-tai-trong-moi-truong-hop">Đọc user hiện tại trong mọi trường hợp</a><a href="#phan-quyen-theo-nhom-vai-tro">Phân quyền theo nhóm (vai trò)</a><a href="#phan-quyen-theo-du-lieu-lo-hong-so-mot-cua-api">Phân quyền theo dữ liệu: lỗ hổng số một của API</a><a href="#dong-bo-nguoi-dung-cognito-voi-bang-users">Đồng bộ người dùng Cognito với bảng users</a><a href="#endpoint-me-thu-angular-can-dau-tien">Endpoint /me: thứ Angular cần đầu tiên</a><a href="#test-phan-quyen">Test phân quyền</a></nav>
 </div>
 </body>
 </html>

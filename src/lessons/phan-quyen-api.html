@@ -1,0 +1,299 @@
+<h2>Xác thực và phân quyền</h2>
+<ul>
+<li><b>Xác thực</b> (authentication): bạn là ai? Cognito + authorizer của API Gateway lo phần này.</li>
+<li><b>Phân quyền</b> (authorization): bạn được làm gì? Phần lớn nằm trong <b>code Lambda</b> của bạn, vì chỉ code mới biết "công việc 42 thuộc về ai".</li>
+</ul>
+<fig type="flow" caption="Hai lớp kiểm tra">
+[fe] Request + token
+-> lớp 1
+[ext] API Gateway authorizer / token hợp lệ?
+-> lớp 2
+[go] Lambda / được làm việc này với dữ liệu này?
+-> đúng
+[db] RDS
+</fig>
+
+<h2>Các kiểu authorizer</h2>
+<table>
+<tr><th>Kiểu</th><th>Loại API</th><th>Lambda nhận user ở đâu</th></tr>
+<tr><td><b>Cognito User Pool authorizer</b></td><td>REST API</td><td><code>event["requestContext"]["authorizer"]["claims"]</code></td></tr>
+<tr><td><b>JWT authorizer</b> (issuer là Cognito)</td><td>HTTP API</td><td><code>event["requestContext"]["authorizer"]["jwt"]["claims"]</code></td></tr>
+<tr><td><b>IAM</b> (AWS_IAM, request ký SigV4 bằng credentials từ identity pool)</td><td>Cả hai. <b>Amplify Gen 1 REST API hay dùng</b></td><td><code>event["requestContext"]["identity"]["cognitoAuthenticationProvider"]</code></td></tr>
+<tr><td><b>Lambda authorizer</b> (custom)</td><td>Cả hai</td><td><code>event["requestContext"]["authorizer"]</code>, các khoá do bạn tự trả trong <code>context</code></td></tr>
+</table>
+
+<h3>Cấu hình Cognito authorizer cho REST API</h3>
+<ol class="steps">
+<li>API Gateway, chọn API, <b>Authorizers</b>, <b>Create authorizer</b>. Type: <b>Cognito</b>, chọn user pool, Token source: <code>Authorization</code>.</li>
+<li>Vào từng method (GET /tasks...), <b>Method request</b>, Edit, Authorization: chọn authorizer vừa tạo. Để OAuth scopes trống (dùng ID token).</li>
+<li>Method <b>OPTIONS</b> (preflight CORS) phải để <b>NONE</b>, vì trình duyệt không gửi token khi preflight.</li>
+<li><b>Deploy API</b>.</li>
+</ol>
+<pre lang="out" sim="1">
+PS C:\code> curl.exe -s -i "$API/tasks"
+HTTP/1.1 401 Unauthorized
+Content-Type: application/json
+x-amzn-ErrorType: UnauthorizedException
+
+{"message":"Unauthorized"}
+
+PS C:\code> curl.exe -s "$API/tasks" -H "Authorization: $ID_TOKEN"
+{"items": [{"id": 1, "title": "Học Cognito", "status": "todo"}]}
+</pre>
+<aside class="tip"><p>REST API Cognito authorizer nhận token <b>có hoặc không có</b> tiền tố <code>Bearer </code> tuỳ cấu hình; nhiều dự án Amplify gửi token trần. Nếu FE gửi <code>Bearer eyJ...</code> mà bị 401, thử gửi không có tiền tố. JWT authorizer của HTTP API nhận <code>Bearer &lt;token&gt;</code>.</p></aside>
+
+<h2>Đọc user hiện tại trong mọi trường hợp</h2>
+<p>Viết một hàm duy nhất, đặt ở <code>core/auth.py</code>, mọi route gọi nó:</p>
+<pre lang="py" file="src/core/auth.py">
+from dataclasses import dataclass
+
+from core.errors import Unauthorized
+
+
+@dataclass(frozen=True)
+class CurrentUser:
+    sub: str
+    email: str | None
+    groups: frozenset[str]
+    claims: dict
+
+    def is_in(self, *groups: str) -> bool:
+        return any(g in self.groups for g in groups)
+
+
+def _groups(raw) -> frozenset[str]:
+    if not raw:
+        return frozenset()
+    if isinstance(raw, list):
+        return frozenset(raw)
+    # REST API: "admin,member" | HTTP API: "[admin member]"
+    return frozenset(x for x in raw.strip("[]").replace(",", " ").split() if x)
+
+
+def user_from_event(event: dict) -> CurrentUser:
+    ctx = event.get("requestContext") or {}
+    authz = ctx.get("authorizer") or {}
+
+    claims = authz.get("claims") or (authz.get("jwt") or {}).get("claims")
+    if claims and claims.get("sub"):
+        return CurrentUser(claims["sub"], claims.get("email"), _groups(claims.get("cognito:groups")), claims)
+
+    # IAM auth qua identity pool (Amplify Gen 1):
+    # "cognito-idp.ap-southeast-1.amazonaws.com/ap-southeast-1_AbCdEf123,cognito-idp.ap-southeast-1.amazonaws.com/ap-southeast-1_AbCdEf123:CognitoSignIn:8c2f6a1e-..."
+    provider = (ctx.get("identity") or {}).get("cognitoAuthenticationProvider")
+    if provider and ":CognitoSignIn:" in provider:
+        sub = provider.rsplit(":CognitoSignIn:", 1)[1]
+        return CurrentUser(sub, None, frozenset(), {})   # không có email / nhóm: tra trong DB nếu cần
+
+    raise Unauthorized("Chưa đăng nhập")
+</pre>
+<aside class="real"><p>Với IAM auth, Lambda chỉ biết <code>sub</code>, không có email hay nhóm. Nhiều dự án Amplify Gen 1 giải quyết bằng cách: (1) đổi sang Cognito authorizer bằng <code>amplify override api</code>, hoặc (2) lưu vai trò trong bảng <code>users</code> ở RDS và tra theo <code>sub</code>, hoặc (3) gọi <code>cognito-idp admin_list_groups_for_user</code> (chậm, cần cache). Hỏi team dự án đang theo cách nào.</p></aside>
+
+<h2>Phân quyền theo nhóm (vai trò)</h2>
+<pre lang="py" file="src/core/auth.py (thêm)">
+import functools
+
+from core.errors import Forbidden
+
+
+def require_groups(get_user, *groups: str):
+    """Decorator cho route: chỉ người thuộc một trong các nhóm mới được gọi.
+    get_user: hàm không tham số trả về CurrentUser của request hiện tại."""
+    def deco(fn):
+        @functools.wraps(fn)
+        def wrapper(*args, **kwargs):
+            user = get_user()
+            if not user.is_in(*groups):
+                raise Forbidden(f"Cần quyền {' hoặc '.join(groups)}")
+            return fn(*args, **kwargs)
+        return wrapper
+    return deco
+</pre>
+<pre lang="py" file="src/routes/admin.py">
+from aws_lambda_powertools.event_handler.api_gateway import Router
+
+from core.auth import require_groups, user_from_event
+
+router = Router()
+
+
+def current_user():
+    return user_from_event(router.current_event.raw_event)
+
+
+@router.get("/users")
+@require_groups(current_user, "admin")
+def list_users():
+    return {"items": user_repo.list_all()}
+</pre>
+<aside class="warn"><p>Ẩn nút "Xoá" trên Angular với người không phải admin là <b>trải nghiệm</b>, không phải <b>bảo mật</b>. Ai cũng có thể gọi API bằng curl với token của mình. Mọi kiểm tra quyền phải có ở Lambda.</p></aside>
+
+<h2>Phân quyền theo dữ liệu: lỗ hổng số một của API</h2>
+<p>OWASP xếp <b>Broken Object Level Authorization</b> (BOLA, còn gọi IDOR) là lỗ hổng API phổ biến nhất: người dùng A đổi id trên URL và đọc được dữ liệu của người dùng B.</p>
+<pre lang="py" mark="bad">
+@app.get("/tasks/<task_id>")
+def get_task(task_id: int):
+    return repo.get(task_id)          # ai đăng nhập cũng xem được mọi task, chỉ cần đoán id
+</pre>
+<pre lang="py" mark="good">
+@app.get("/tasks/<task_id>")
+def get_task(task_id: int):
+    user = current_user()
+    task = db.fetch_one("SELECT * FROM tasks WHERE id = %s AND owner_id = %s", (task_id, user.sub))
+    if task is None:
+        raise NotFoundError("Không có công việc")   # 404 cho cả trường hợp "có nhưng không phải của bạn"
+    return task
+</pre>
+<p>Quy tắc: <b>mọi truy vấn dữ liệu của người dùng đều có điều kiện sở hữu</b> (<code>owner_id = sub</code>, hoặc thông qua bảng thành viên). Đưa điều kiện vào câu SQL tốt hơn lấy ra rồi mới kiểm, vì không thể quên bước kiểm.</p>
+
+<h3>Dữ liệu chia sẻ: bảng thành viên</h3>
+<p>Thực tế công việc thuộc <b>dự án</b>, dự án có nhiều thành viên với vai trò khác nhau:</p>
+<pre lang="sql">
+CREATE TABLE project_members (
+    project_id BIGINT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+    user_id    UUID   NOT NULL REFERENCES users(id),
+    role       TEXT   NOT NULL CHECK (role IN ('owner', 'editor', 'viewer')),
+    PRIMARY KEY (project_id, user_id)
+);
+</pre>
+<pre lang="py" file="src/services/access.py">
+from core.errors import Forbidden, NotFound
+import db
+
+RANK = {"viewer": 1, "editor": 2, "owner": 3}
+
+
+def require_project_role(user, project_id: int, at_least: str) -> str:
+    """Trả về vai trò của user trong dự án, ném lỗi nếu không đủ quyền."""
+    if user.is_in("admin"):
+        return "owner"
+    row = db.fetch_one(
+        "SELECT role FROM project_members WHERE project_id = %s AND user_id = %s",
+        (project_id, user.sub),
+    )
+    if row is None:
+        raise NotFound("Không có dự án")                       # không tiết lộ dự án có tồn tại
+    if RANK[row["role"]] < RANK[at_least]:
+        raise Forbidden(f"Cần quyền {at_least} trong dự án")
+    return row["role"]
+
+
+def visible_tasks_sql() -> str:
+    """Điều kiện SQL: chỉ task của dự án mà user là thành viên."""
+    return "project_id IN (SELECT project_id FROM project_members WHERE user_id = %(uid)s)"
+</pre>
+<pre lang="py" file="src/routes/tasks.py (đoạn)">
+@router.patch("/<task_id>")
+def update_task(task_id: int, data: TaskUpdate):
+    user = current_user()
+    task = repo.get(task_id)
+    if task is None:
+        raise NotFound("Không có công việc")
+    require_project_role(user, task["project_id"], at_least="editor")
+    return repo.update(task_id, data.model_dump(exclude_unset=True))
+</pre>
+
+<h2>Đồng bộ người dùng Cognito với bảng users</h2>
+<p>Bảng <code>users</code> trong RDS dùng <code>sub</code> làm khoá chính. Có ba cách đảm bảo mỗi người dùng Cognito có một dòng:</p>
+<table>
+<tr><th>Cách</th><th>Ưu</th><th>Nhược</th></tr>
+<tr><td>Trigger <b>post confirmation</b> (bài {{n:cognito}})</td><td>Tạo ngay khi đăng ký</td><td>Không chạy với user tạo bằng admin không qua xác nhận, user import, user đăng nhập Google lần đầu (có trigger riêng)</td></tr>
+<tr><td><b>Upsert khi gọi API lần đầu</b></td><td>Luôn đúng, không cần trigger</td><td>Thêm một truy vấn (có thể cache theo môi trường)</td></tr>
+<tr><td>Kết hợp cả hai</td><td>An toàn nhất</td><td></td></tr>
+</table>
+<pre lang="py" file="src/services/users.py">
+import db
+
+_seen: set[str] = set()     # cache theo môi trường: sub đã đảm bảo có trong DB (không chứa dữ liệu riêng tư)
+
+
+def ensure_user(user) -> None:
+    if user.sub in _seen:
+        return
+    db.execute(
+        """INSERT INTO users (id, email) VALUES (%s, %s)
+           ON CONFLICT (id) DO UPDATE SET email = COALESCE(EXCLUDED.email, users.email), last_seen_at = now()""",
+        (user.sub, user.email),
+    )
+    _seen.add(user.sub)
+</pre>
+<p>Gọi <code>ensure_user(user)</code> trong hàm lấy user hiện tại là xong. Bộ nhớ <code>_seen</code> chỉ chứa id, giống nhau với mọi request nên an toàn để ở mức module.</p>
+
+<h2>Endpoint /me: thứ Angular cần đầu tiên</h2>
+<pre lang="py">
+@app.get("/me")
+def me():
+    user = current_user()
+    ensure_user(user)
+    profile = db.fetch_one("SELECT id, email, display_name, created_at FROM users WHERE id = %s", (user.sub,))
+    projects = db.fetch_all(
+        """SELECT p.id, p.name, m.role FROM project_members m JOIN projects p ON p.id = m.project_id
+           WHERE m.user_id = %s ORDER BY p.name""",
+        (user.sub,),
+    )
+    return {**profile, "groups": sorted(user.groups), "projects": projects}
+</pre>
+<p>Angular gọi <code>/me</code> sau khi đăng nhập để biết hiển thị menu nào, dự án nào. Backend vẫn tự kiểm quyền ở mọi API khác.</p>
+
+<h2>Test phân quyền</h2>
+<p>Mỗi API có dữ liệu riêng tư cần ít nhất ba test: chủ sở hữu được phép, người khác bị từ chối (404 / 403), chưa đăng nhập bị 401.</p>
+<pre lang="py" file="tests/test_access.py">
+import json
+
+import app
+
+def event(method, path, sub=None, body=None, groups=""):
+    e = {"httpMethod": method, "path": path, "resource": path, "headers": {}, "body": json.dumps(body) if body else None,
+         "requestContext": {"requestId": "test", "authorizer": {}}}
+    if sub:
+        e["requestContext"]["authorizer"]["claims"] = {"sub": sub, "cognito:groups": groups}
+    return e
+
+
+def test_nguoi_khac_khong_xem_duoc(seed_task):           # seed_task: fixture tạo task của user "A"
+    r = app.handler(event("GET", f"/tasks/{seed_task['id']}", sub="B"), None)
+    assert r["statusCode"] == 404
+
+
+def test_chua_dang_nhap():
+    r = app.handler(event("GET", "/tasks"), None)
+    assert r["statusCode"] == 401
+</pre>
+<p>Bài {{n:test}} hướng dẫn dựng fixture với database thật.</p>
+
+<quiz q="Người dùng gọi GET /tasks/42 nhưng task 42 thuộc người khác. API nên trả gì?">
+- 200 với dữ liệu, vì người dùng đã đăng nhập
++ 404 (hoặc 403), tuyệt đối không trả dữ liệu
+- 401
+- 500
+? Đã đăng nhập (không phải 401) nhưng không có quyền với đối tượng này. Nhiều hệ thống chọn 404 để không tiết lộ id đó có tồn tại.
+</quiz>
+<quiz q="REST API của Amplify Gen 1 dùng IAM authorization. Lambda lấy sub của người dùng ở đâu?">
+- event.requestContext.authorizer.claims.sub
++ event.requestContext.identity.cognitoAuthenticationProvider, phần sau ':CognitoSignIn:'
+- Header Authorization
+- event.body
+? Với IAM auth, request được ký bằng credentials từ identity pool. Thông tin user pool nằm trong chuỗi cognitoAuthenticationProvider.
+</quiz>
+
+<details class="ex"><summary>Phân quyền cho API dự án</summary>
+<p>Dùng bảng <code>project_members</code>:</p>
+<ul>
+<li><code>POST /projects</code>: tạo dự án, người tạo thành <code>owner</code> (trong cùng transaction).</li>
+<li><code>POST /projects/{id}/members</code>: chỉ <code>owner</code> được thêm thành viên với vai trò <code>editor</code> / <code>viewer</code>.</li>
+<li><code>GET /projects/{id}/tasks</code>: <code>viewer</code> trở lên.</li>
+<li>Viết test cho: viewer không thêm được thành viên, người ngoài nhận 404.</li>
+</ul>
+<details class="sol"><summary>Gợi ý tạo dự án</summary>
+<pre lang="py">
+def create_project(user, name: str) -> dict:
+    conn = db.get_conn()
+    with conn.transaction():
+        p = conn.execute("INSERT INTO projects (owner_id, name) VALUES (%s, %s) RETURNING id, name",
+                         (user.sub, name)).fetchone()
+        conn.execute("INSERT INTO project_members (project_id, user_id, role) VALUES (%s, %s, 'owner')",
+                     (p["id"], user.sub))
+    return p
+</pre>
+</details>
+</details>

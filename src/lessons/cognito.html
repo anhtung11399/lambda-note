@@ -1,0 +1,259 @@
+<h2>Cognito làm gì trong hệ thống</h2>
+<p><b>Amazon Cognito User Pool</b> là dịch vụ quản lý người dùng có sẵn: đăng ký, xác nhận email, đăng nhập, quên mật khẩu, MFA, đăng nhập bằng Google / Facebook / SAML. Bạn không phải tự lưu mật khẩu, tự băm, tự viết luồng quên mật khẩu.</p>
+<p>Sau khi đăng nhập thành công, Cognito cấp <b>token</b>. Mọi phần còn lại của hệ thống (API Gateway, Lambda) chỉ cần <b>tin token</b>, không cần hỏi lại Cognito.</p>
+<table>
+<tr><th>Thành phần</th><th>Là gì</th></tr>
+<tr><td><b>User pool</b></td><td>Kho người dùng. Mã dạng <code>ap-southeast-1_AbCdEf123</code></td></tr>
+<tr><td><b>App client</b></td><td>Một ứng dụng được phép đăng nhập vào user pool (Angular là một app client). Có <b>client id</b>. App chạy trên trình duyệt dùng client <b>không có secret</b></td></tr>
+<tr><td><b>Attribute</b></td><td>Thông tin người dùng: <code>email</code>, <code>name</code>, <code>phone_number</code>... và thuộc tính tuỳ chỉnh <code>custom:tenant_id</code></td></tr>
+<tr><td><b>Group</b></td><td>Nhóm người dùng (<code>admin</code>, <code>manager</code>). Tên nhóm xuất hiện trong token ở claim <code>cognito:groups</code></td></tr>
+<tr><td><b>Lambda trigger</b></td><td>Hàm Lambda Cognito gọi ở các thời điểm: trước đăng ký, sau xác nhận, trước khi tạo token...</td></tr>
+<tr><td><b>Managed login / Hosted UI</b></td><td>Trang đăng nhập do Cognito host sẵn, dùng với luồng OAuth</td></tr>
+<tr><td><b>Identity pool</b></td><td>Dịch vụ <b>khác</b>: đổi token của user pool lấy thông tin đăng nhập AWS tạm (IAM) để FE gọi thẳng S3, API có IAM auth</td></tr>
+</table>
+<aside class="fe"><p>Với Angular + Amplify, màn hình đăng nhập thường là component <code>&lt;amplify-authenticator&gt;</code> hoặc form tự làm gọi <code>signIn()</code>. Thư viện tự lưu token trong localStorage và tự làm mới. Bài {{n:angular-amplify}} đi chi tiết.</p></aside>
+
+<h2>Ba loại token</h2>
+<table>
+<tr><th></th><th>ID token</th><th>Access token</th><th>Refresh token</th></tr>
+<tr><td>Dạng</td><td>JWT</td><td>JWT</td><td>Chuỗi mã hoá, không đọc được</td></tr>
+<tr><td>Chứa</td><td>Thông tin người dùng: <code>email</code>, <code>name</code>, thuộc tính custom, nhóm</td><td>Quyền: <code>scope</code>, nhóm, <code>client_id</code>, <code>username</code></td><td></td></tr>
+<tr><td>Dùng để</td><td>Gửi tới API dùng <b>Cognito authorizer của REST API</b> (mặc định, không cấu hình scope)</td><td>Gửi tới API có kiểm <b>OAuth scope</b>, JWT authorizer của HTTP API, gọi API của chính Cognito</td><td>Xin ID / access token mới khi hết hạn</td></tr>
+<tr><td>Hạn mặc định</td><td>1 giờ</td><td>1 giờ</td><td>30 ngày</td></tr>
+</table>
+<aside class="warn"><p>Gửi nhầm loại token là nguyên nhân 401 hàng đầu. REST API với Cognito authorizer không cấu hình OAuth scope thì cần <b>ID token</b>. Nếu authorizer có cấu hình scope thì cần <b>access token</b>. Xem lại code Angular đang gắn <code>idToken</code> hay <code>accessToken</code>.</p></aside>
+
+<h2>Bên trong một JWT</h2>
+<p>JWT gồm ba phần ngăn cách bằng dấu chấm: <code>header.payload.signature</code>. Header và payload chỉ là JSON mã hoá base64url, <b>ai cũng đọc được</b>. Chữ ký đảm bảo không ai sửa được nội dung mà không bị phát hiện.</p>
+<pre lang="py" file="decode_token.py">
+"""Đọc nội dung JWT để gỡ lỗi. KHÔNG kiểm chữ ký, không dùng để xác thực."""
+import base64
+import json
+import sys
+from datetime import datetime, timezone
+
+token = sys.argv[1]
+header, payload, _sig = token.split(".")
+pad = lambda s: s + "=" * (-len(s) % 4)
+claims = json.loads(base64.urlsafe_b64decode(pad(payload)))
+print(json.dumps(json.loads(base64.urlsafe_b64decode(pad(header))), indent=2))
+print(json.dumps(claims, indent=2, ensure_ascii=False))
+print("hết hạn lúc:", datetime.fromtimestamp(claims["exp"], timezone.utc))
+</pre>
+<pre lang="out" sim="1">
+PS C:\code> python decode_token.py $ID_TOKEN
+{
+  "kid": "abcdEFGHijkl1234=",
+  "alg": "RS256"
+}
+{
+  "sub": "8c2f6a1e-1234-4b5c-9d8e-0a1b2c3d4e5f",
+  "cognito:groups": ["admin"],
+  "email_verified": true,
+  "iss": "https://cognito-idp.ap-southeast-1.amazonaws.com/ap-southeast-1_AbCdEf123",
+  "cognito:username": "8c2f6a1e-1234-4b5c-9d8e-0a1b2c3d4e5f",
+  "custom:tenant_id": "t-001",
+  "aud": "4k9h3j2l1m0n9b8v7c6x5z4a3s",
+  "token_use": "id",
+  "auth_time": 1740796211,
+  "exp": 1740799811,
+  "iat": 1740796211,
+  "email": "an@example.com"
+}
+hết hạn lúc: 2025-03-01 03:30:11+00:00
+</pre>
+<table>
+<tr><th>Claim</th><th>Ý nghĩa</th></tr>
+<tr><td><code>sub</code></td><td><b>Id duy nhất, không đổi</b> của người dùng. Dùng làm khoá liên kết với bảng <code>users</code> trong RDS. Không dùng email làm khoá (email đổi được)</td></tr>
+<tr><td><code>iss</code></td><td>User pool cấp token</td></tr>
+<tr><td><code>aud</code> (ID token) / <code>client_id</code> (access token)</td><td>App client được cấp</td></tr>
+<tr><td><code>token_use</code></td><td><code>id</code> hoặc <code>access</code></td></tr>
+<tr><td><code>exp</code></td><td>Thời điểm hết hạn (giây từ 1970, UTC)</td></tr>
+<tr><td><code>cognito:groups</code></td><td>Danh sách nhóm</td></tr>
+</table>
+<aside class="tip"><p>Trang <a href="https://jwt.io" target="_blank" rel="noopener">jwt.io</a> cũng giải mã được, nhưng tránh dán token production lên trang bên ngoài. Script trên chạy ở máy, an toàn hơn.</p></aside>
+
+<h2>Tạo user pool để thực hành</h2>
+<ol class="steps">
+<li>Console, <b>Cognito</b>, <b>Create user pool</b>. Application type: <b>Single-page application (SPA)</b>, tên app <code>hoc-lambda-web</code>.</li>
+<li>Options for sign-in identifiers: <b>Email</b>. Self-registration: bật. Required attributes: <code>email</code>.</li>
+<li>Return URL (nếu dùng managed login): <code>http://localhost:4200/</code>. Create.</li>
+<li>Vào user pool vừa tạo, ghi lại <b>User pool ID</b>. Mục <b>App clients</b>, ghi lại <b>Client ID</b>.</li>
+<li>Trong app client, Edit, mục <b>Authentication flows</b>, bật <b>ALLOW_USER_PASSWORD_AUTH</b> (chỉ để lấy token bằng CLI khi thử API, có thể tắt ở production) và <b>ALLOW_USER_SRP_AUTH</b>, <b>ALLOW_REFRESH_TOKEN_AUTH</b>.</li>
+<li>Mục <b>Groups</b>, tạo nhóm <code>admin</code> và <code>member</code>.</li>
+</ol>
+
+<h3>Quản lý user bằng CLI</h3>
+<pre lang="ps">
+$POOL = "ap-southeast-1_AbCdEf123"
+$CLIENT = "4k9h3j2l1m0n9b8v7c6x5z4a3s"
+
+aws cognito-idp admin-create-user --user-pool-id $POOL --username an@example.com `
+  --user-attributes Name=email,Value=an@example.com Name=email_verified,Value=true `
+  --message-action SUPPRESS
+aws cognito-idp admin-set-user-password --user-pool-id $POOL --username an@example.com `
+  --password "MatKhau#Manh123" --permanent
+aws cognito-idp admin-add-user-to-group --user-pool-id $POOL --username an@example.com --group-name admin
+
+aws cognito-idp list-users --user-pool-id $POOL --query "Users[].[Username,UserStatus,Attributes[?Name=='email'].Value|[0]]" --output table
+aws cognito-idp admin-list-groups-for-user --user-pool-id $POOL --username an@example.com
+</pre>
+
+<h3>Lấy token để thử API từ PowerShell</h3>
+<pre lang="ps">
+$auth = aws cognito-idp initiate-auth --client-id $CLIENT --auth-flow USER_PASSWORD_AUTH `
+  --auth-parameters USERNAME=an@example.com,PASSWORD="MatKhau#Manh123" | ConvertFrom-Json
+$ID_TOKEN = $auth.AuthenticationResult.IdToken
+$ACCESS_TOKEN = $auth.AuthenticationResult.AccessToken
+
+Invoke-RestMethod "$API/tasks" -Headers @{ Authorization = $ID_TOKEN }
+</pre>
+<aside class="tip"><p>Gói hai lệnh trên vào file <code>token.ps1</code> trong repo (không ghi mật khẩu, đọc từ <code>Read-Host -AsSecureString</code> hoặc biến môi trường). Bạn sẽ dùng nó hằng ngày để thử API mà không cần mở Angular.</p></aside>
+
+<h2>Lambda trigger: chạy code của bạn trong luồng đăng nhập</h2>
+<table>
+<tr><th>Trigger</th><th>Khi nào</th><th>Dùng để</th></tr>
+<tr><td>Pre sign-up</td><td>Trước khi tạo tài khoản</td><td>Chặn domain email lạ, tự xác nhận user nội bộ</td></tr>
+<tr><td><b>Post confirmation</b></td><td>Sau khi user xác nhận email (hoặc admin xác nhận)</td><td><b>Tạo dòng trong bảng users ở RDS</b>, thêm vào nhóm mặc định, gửi email chào</td></tr>
+<tr><td>Pre authentication</td><td>Trước khi kiểm mật khẩu</td><td>Chặn tài khoản bị khoá trong hệ thống của bạn</td></tr>
+<tr><td><b>Pre token generation</b></td><td>Trước khi cấp token</td><td>Thêm / sửa claim (ví dụ <code>tenant_id</code>, vai trò lấy từ database)</td></tr>
+<tr><td>Custom message</td><td>Trước khi gửi email / SMS</td><td>Email xác nhận tiếng Việt, có giao diện riêng</td></tr>
+</table>
+
+<h3>Post confirmation: đồng bộ user vào RDS</h3>
+<pre lang="py" file="triggers/post_confirmation.py">
+import logging
+
+import boto3
+
+import db   # module db.py ở bài 10
+
+logger = logging.getLogger()
+logger.setLevel(logging.INFO)
+cognito = boto3.client("cognito-idp")
+
+
+def handler(event, context):
+    # Chỉ xử lý khi đăng ký mới, không xử lý khi xác nhận lại sau quên mật khẩu
+    if event["triggerSource"] != "PostConfirmation_ConfirmSignUp":
+        return event
+
+    attrs = event["request"]["userAttributes"]
+    sub, email = attrs["sub"], attrs.get("email")
+    db.execute(
+        """INSERT INTO users (id, email, display_name)
+           VALUES (%s, %s, %s)
+           ON CONFLICT (id) DO UPDATE SET email = EXCLUDED.email""",   # idempotent: Cognito có thể gọi lại
+        (sub, email, attrs.get("name") or email.split("@")[0]),
+    )
+    cognito.admin_add_user_to_group(
+        UserPoolId=event["userPoolId"], Username=event["userName"], GroupName="member"
+    )
+    logger.info("Đã tạo user %s", sub)
+    return event    # BẮT BUỘC trả lại event, không thì đăng ký thất bại
+</pre>
+<p>Event mà Cognito gửi tới trigger (rút gọn):</p>
+<pre lang="json">
+{
+  "version": "1",
+  "triggerSource": "PostConfirmation_ConfirmSignUp",
+  "region": "ap-southeast-1",
+  "userPoolId": "ap-southeast-1_AbCdEf123",
+  "userName": "8c2f6a1e-1234-4b5c-9d8e-0a1b2c3d4e5f",
+  "callerContext": { "clientId": "4k9h3j2l1m0n9b8v7c6x5z4a3s" },
+  "request": {
+    "userAttributes": { "sub": "8c2f6a1e-...", "email": "an@example.com", "email_verified": "true", "cognito:user_status": "CONFIRMED" }
+  },
+  "response": {}
+}
+</pre>
+<aside class="warn"><p>Cognito chỉ chờ trigger tối đa <b>5 giây</b>, quá thời gian là coi như lỗi (và có thể gọi lại). Trigger nằm trong VPC để vào RDS, gặp cold start + đọc secret + mở kết nối có thể chạm ngưỡng. Giữ trigger thật nhẹ, dùng <code>ON CONFLICT</code> để gọi lại không sao, cân nhắc provisioned concurrency hoặc đẩy việc nặng sang SQS. Ngoài ra, trigger trong VPC cần đường tới API Cognito (NAT hoặc VPC endpoint) mới gọi được <code>admin_add_user_to_group</code>.</p></aside>
+
+<h3>Pre token generation: thêm claim từ database</h3>
+<pre lang="py" file="triggers/pre_token.py">
+import db
+
+
+def handler(event, context):
+    sub = event["request"]["userAttributes"]["sub"]
+    row = db.fetch_one("SELECT tenant_id, role FROM users WHERE id = %s", (sub,))
+    if row:
+        event["response"]["claimsOverrideDetails"] = {
+            "claimsToAddOrOverride": {"tenant_id": str(row["tenant_id"]), "app_role": row["role"]},
+        }
+    return event
+</pre>
+<p>Từ giờ ID token có <code>tenant_id</code> và <code>app_role</code>, Lambda API đọc được từ claims mà không cần truy vấn thêm. Nhược điểm: đổi vai trò trong database thì phải đợi token mới (tối đa 1 giờ) mới có hiệu lực.</p>
+
+<h2>Kiểm chữ ký JWT trong Python (khi không có authorizer)</h2>
+<p>Khi API Gateway đã có Cognito authorizer, Lambda <b>không cần</b> kiểm lại token. Nhưng với Function URL, webhook, hay một service nhận token từ nơi khác, phải tự kiểm:</p>
+<pre lang="py" file="verify_jwt.py">
+import os
+
+import jwt                     # pip install "pyjwt[crypto]"
+from jwt import PyJWKClient
+
+REGION = "ap-southeast-1"
+POOL_ID = os.environ["USER_POOL_ID"]
+CLIENT_ID = os.environ["USER_POOL_CLIENT_ID"]
+ISSUER = f"https://cognito-idp.{REGION}.amazonaws.com/{POOL_ID}"
+jwks = PyJWKClient(f"{ISSUER}/.well-known/jwks.json")   # tải và cache khoá công khai
+
+
+def verify_id_token(token: str) -> dict:
+    key = jwks.get_signing_key_from_jwt(token)
+    claims = jwt.decode(token, key.key, algorithms=["RS256"], audience=CLIENT_ID, issuer=ISSUER)
+    if claims.get("token_use") != "id":
+        raise jwt.InvalidTokenError("Không phải ID token")
+    return claims   # chữ ký, hạn, aud, iss đều đã được kiểm
+</pre>
+<p>AWS cũng có thư viện chính thức cho Node (<code>aws-jwt-verify</code>). Với Python, PyJWT như trên là lựa chọn phổ biến.</p>
+
+<h2>User pool và Identity pool, đừng nhầm</h2>
+<fig type="flow" caption="Identity pool đổi token đăng nhập lấy thông tin đăng nhập AWS tạm">
+[fe] Angular
+-> email + mật khẩu
+[ext] User pool / JWT
+-> ID token
+[ext] Identity pool
+-> AWS credentials tạm (IAM role)
+[go] Gọi S3, API có IAM auth
+</fig>
+<p>Amplify Gen 1 khi tạo REST API với lựa chọn "Authenticated users" thường dùng <b>IAM authorization</b>: Angular ký request bằng credentials tạm lấy từ identity pool. Khi đó event của Lambda không có <code>claims</code>, mà có <code>requestContext.identity.cognitoAuthenticationProvider</code>. Bài {{n:phan-quyen-api}} chỉ cách đọc user trong cả hai trường hợp.</p>
+
+<quiz q="Nên dùng claim nào làm khoá liên kết người dùng Cognito với bảng users trong RDS?">
+- email
+- cognito:username nếu đăng nhập bằng email
++ sub
+- aud
+? sub là id duy nhất và không bao giờ đổi. Email có thể đổi, aud là id của app client.
+</quiz>
+<quiz q="Trigger post confirmation chạy xong nhưng người dùng vẫn đăng ký thất bại. Lỗi hay gặp nhất trong code Python?">
++ Quên return event ở cuối hàm
+- Không ghi log
+- Dùng boto3
+- Không có quyền đọc user pool
+? Cognito cần nhận lại event (có thể đã sửa phần response). Trả None làm Cognito coi trigger thất bại.
+</quiz>
+
+<details class="ex"><summary>Script token.ps1 và trigger post confirmation</summary>
+<ol>
+<li>Viết <code>token.ps1</code> nhận email, hỏi mật khẩu (không hiện lên màn hình), lấy ID token, đặt vào biến <code>$global:ID_TOKEN</code> và in thời điểm hết hạn.</li>
+<li>Tạo bảng <code>users</code> (<code>id UUID PRIMARY KEY</code>, <code>email</code>, <code>display_name</code>, <code>created_at</code>), viết trigger post confirmation, gắn vào user pool, tự đăng ký một tài khoản mới và kiểm tra dòng mới trong DBeaver.</li>
+</ol>
+<details class="sol"><summary>token.ps1</summary>
+<pre lang="ps" file="token.ps1">
+param([Parameter(Mandatory)] [string]$Email)
+$CLIENT = $env:COGNITO_CLIENT_ID
+$sec = Read-Host "Mật khẩu" -AsSecureString
+$pw = [Runtime.InteropServices.Marshal]::PtrToStringAuto([Runtime.InteropServices.Marshal]::SecureStringToBSTR($sec))
+$params = @{ AuthFlow = "USER_PASSWORD_AUTH"; ClientId = $CLIENT; AuthParameters = @{ USERNAME = $Email; PASSWORD = $pw } } | ConvertTo-Json -Compress
+$tmp = New-TemporaryFile; Set-Content $tmp $params -Encoding ascii
+$r = aws cognito-idp initiate-auth --cli-input-json "file://$tmp" | ConvertFrom-Json
+Remove-Item $tmp
+$global:ID_TOKEN = $r.AuthenticationResult.IdToken
+Write-Host "Đã lấy ID token, hết hạn sau $($r.AuthenticationResult.ExpiresIn) giây"
+</pre>
+<p>Dùng <code>--cli-input-json</code> để mật khẩu có ký tự đặc biệt không bị PowerShell hiểu sai. File tạm bị xoá ngay sau khi dùng.</p>
+</details>
+</details>

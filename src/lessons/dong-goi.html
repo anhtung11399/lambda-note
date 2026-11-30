@@ -1,0 +1,215 @@
+<h2>Vấn đề: chạy ở máy được, lên Lambda thì lỗi</h2>
+<p>Lambda chạy <b>Amazon Linux</b> (runtime Python 3.12 trở lên dùng Amazon Linux 2023). Máy bạn chạy <b>Windows</b>. Thư viện viết thuần Python (<code>requests</code>, <code>PyMySQL</code>, <code>pg8000</code>) chạy ở đâu cũng được. Nhưng nhiều thư viện có phần <b>biên dịch sẵn thành mã máy</b> cho từng hệ điều hành:</p>
+<table>
+<tr><th>Thư viện</th><th>Phần biên dịch</th></tr>
+<tr><td><code>psycopg[binary]</code>, <code>psycopg2-binary</code></td><td>Thư viện C <code>libpq</code></td></tr>
+<tr><td><code>pydantic</code> v2</td><td><code>pydantic-core</code> viết bằng Rust</td></tr>
+<tr><td><code>cryptography</code> (kéo theo bởi <code>pyjwt[crypto]</code>)</td><td>Rust / OpenSSL</td></tr>
+<tr><td><code>numpy</code>, <code>pandas</code>, <code>Pillow</code>, <code>orjson</code>, <code>bcrypt</code></td><td>C / Rust</td></tr>
+</table>
+<p><code>pip install</code> trên Windows tải bản <code>.pyd</code> cho Windows. Zip lên Lambda, Linux không chạy được file đó:</p>
+<pre lang="out" sim="1">
+{
+  "errorMessage": "Unable to import module 'app': No module named 'pydantic_core._pydantic_core'",
+  "errorType": "Runtime.ImportModuleError",
+  "requestId": "4b1e...",
+  "stackTrace": []
+}
+</pre>
+<pre lang="out" sim="1">
+[ERROR] Runtime.ImportModuleError: Unable to import module 'app': no pq wrapper available.
+Attempts made:
+- couldn't import psycopg 'c' implementation: No module named 'psycopg_c'
+- couldn't import psycopg 'binary' implementation: No module named 'psycopg_binary'
+- couldn't import psycopg 'python' implementation: libpq library not found
+</pre>
+<p>Thêm một điều kiện nữa: <b>kiến trúc CPU</b>. Hàm <code>arm64</code> cần bản <code>aarch64</code>, hàm <code>x86_64</code> cần bản <code>x86_64</code>. Và <b>phiên bản Python</b> phải khớp (<code>cp313</code> cho Python 3.13).</p>
+
+<h2>Cách 1: bảo pip tải bản Linux</h2>
+<p>pip cho phép tải wheel của nền tảng khác, không cần Docker:</p>
+<pre lang="ps">
+# Hàm arm64, Python 3.13
+pip install -r requirements.txt `
+  --platform manylinux2014_aarch64 --platform manylinux_2_28_aarch64 `
+  --implementation cp --python-version 3.13 `
+  --only-binary=:all: --upgrade `
+  --target build
+
+# Hàm x86_64: đổi aarch64 thành x86_64
+#   --platform manylinux2014_x86_64 --platform manylinux_2_28_x86_64
+</pre>
+<ul>
+<li><code>--platform</code>: nền tảng đích. Ghi hai giá trị vì có thư viện chỉ phát hành bản <code>manylinux2014</code>, có thư viện chỉ có bản <code>manylinux_2_28</code> (cả hai đều chạy được trên Amazon Linux 2023).</li>
+<li><code>--only-binary=:all:</code>: bắt buộc khi dùng <code>--platform</code>, pip chỉ lấy wheel đã biên dịch sẵn.</li>
+<li><code>--target build</code>: cài vào thư mục <code>build</code> thay vì vào venv.</li>
+</ul>
+<aside class="warn"><p>Nếu báo <code>ERROR: Could not find a version that satisfies the requirement xyz</code>: thư viện đó không có wheel cho nền tảng đích (thường là thư viện thuần Python cũ chỉ phát hành mã nguồn). Cài riêng nó không kèm cờ nền tảng: <code>pip install xyz --no-deps --target build</code>. Thư viện thuần Python chạy được ở mọi nơi.</p></aside>
+
+<h3>Script build.ps1 hoàn chỉnh</h3>
+<pre lang="ps" file="build.ps1">
+param(
+  [ValidateSet("arm64", "x86_64")] [string]$Arch = "arm64",
+  [string]$Py = "3.13"
+)
+$ErrorActionPreference = "Stop"
+$plat = if ($Arch -eq "arm64") { "aarch64" } else { "x86_64" }
+
+Remove-Item -Recurse -Force build, function.zip -ErrorAction SilentlyContinue
+New-Item -ItemType Directory build | Out-Null
+
+pip install -r requirements.txt `
+  --platform "manylinux2014_$plat" --platform "manylinux_2_28_$plat" `
+  --implementation cp --python-version $Py --only-binary=:all: --upgrade --target build --quiet
+
+Copy-Item -Recurse -Force src\* build\
+python scripts\make_zip.py build function.zip
+Write-Host ("Đã tạo function.zip ({0:N1} MB)" -f ((Get-Item function.zip).Length / 1MB))
+</pre>
+<pre lang="py" file="scripts/make_zip.py">
+"""Tạo file zip đúng chuẩn cho Lambda từ một thư mục: nội dung thư mục nằm ở GỐC zip,
+đường dẫn dùng dấu /, bỏ __pycache__ và file .pyc. Chạy được trên Windows / macOS / Linux."""
+import pathlib
+import sys
+import zipfile
+
+SKIP_DIRS = {"__pycache__", ".pytest_cache", "tests"}
+SKIP_SUFFIX = {".pyc", ".pyo"}
+
+src, out = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
+with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
+    for p in sorted(src.rglob("*")):
+        rel = p.relative_to(src)
+        if any(part in SKIP_DIRS for part in rel.parts) or p.suffix in SKIP_SUFFIX or p.is_dir():
+            continue
+        z.write(p, rel.as_posix())          # as_posix(): luôn dùng dấu /
+print(f"{out}: {sum(1 for _ in zipfile.ZipFile(out).namelist())} file")
+</pre>
+<pre lang="ps">
+.\build.ps1 -Arch arm64
+aws lambda update-function-code --function-name tasks-api-dev --zip-file fileb://function.zip
+</pre>
+
+<h3>Kiểm tra cấu trúc zip</h3>
+<pre lang="ps">
+python -m zipfile -l function.zip | Select-Object -First 15
+</pre>
+<pre lang="out" sim="1">
+File Name                                             Modified             Size
+app.py                                         2025-03-01 10:12:04         1840
+core/__init__.py                               2025-03-01 10:12:04            0
+core/auth.py                                   2025-03-01 10:12:04         1622
+db.py                                          2025-03-01 10:12:04         2210
+psycopg/__init__.py                            2025-02-20 08:01:10         3420
+psycopg_binary/_psycopg.cpython-313-aarch64-linux-gnu.so 2025-02-20 08:01:10   2785120
+psycopg_binary.libs/libpq-9b1c7e2a.so.5.17     2025-02-20 08:01:10       356112
+pydantic_core/_pydantic_core.cpython-313-aarch64-linux-gnu.so 2025-02-20 08:01:10 4502304
+...
+</pre>
+<p>Dấu hiệu đúng: <code>app.py</code> ở gốc (không nằm trong <code>src/</code> hay <code>build/</code>), file <code>.so</code> có chữ <code>aarch64-linux-gnu</code> (hoặc <code>x86_64-linux-gnu</code>) và <code>cpython-313</code>. Thấy <code>.pyd</code> hoặc <code>win_amd64</code> là sai.</p>
+<aside class="tip"><p><code>boto3</code> và <code>botocore</code> có sẵn trong runtime và nặng khoảng 80 MB khi giải nén. Nếu không cần cố định phiên bản, bỏ chúng khỏi <code>requirements.txt</code> dùng cho deploy (giữ trong <code>requirements-dev.txt</code> để chạy ở máy). Gói nhỏ hơn, cold start nhanh hơn.</p></aside>
+
+<h2>Cách 2: build trong container giống Lambda</h2>
+<p>Có Docker Desktop thì để SAM build trong image giống hệt môi trường Lambda. Không phải nhớ cờ <code>--platform</code>, và thư viện cần biên dịch từ mã nguồn cũng build được:</p>
+<pre lang="ps">
+sam build --use-container
+</pre>
+<p>Hàm <code>arm64</code> trên máy Windows chip Intel / AMD: Docker Desktop giả lập ARM được nhưng chậm. Thường không sao vì chỉ tải wheel có sẵn.</p>
+
+<h2>Lambda layer: thư viện dùng chung</h2>
+<p><b>Layer</b> là một file zip chứa thư viện (hoặc file dùng chung), gắn vào nhiều hàm. Lambda giải nén layer vào <code>/opt</code>. Thư mục <code>/opt/python</code> tự có trong <code>sys.path</code>.</p>
+<pre lang="text" file="cấu trúc zip của layer">
+layer.zip
+└── python/
+    ├── psycopg/
+    ├── psycopg_binary/
+    ├── pydantic/
+    └── pydantic_core/
+</pre>
+<pre lang="ps">
+Remove-Item -Recurse -Force layer -ErrorAction SilentlyContinue
+pip install -r requirements-layer.txt --platform manylinux2014_aarch64 --platform manylinux_2_28_aarch64 `
+  --implementation cp --python-version 3.13 --only-binary=:all: --target layer\python
+python scripts\make_zip.py layer layer.zip
+
+aws lambda publish-layer-version --layer-name common-deps `
+  --zip-file fileb://layer.zip `
+  --compatible-runtimes python3.13 --compatible-architectures arm64
+# trả về LayerVersionArn: arn:aws:lambda:ap-southeast-1:111111111111:layer:common-deps:3
+
+aws lambda update-function-configuration --function-name tasks-api-dev `
+  --layers arn:aws:lambda:ap-southeast-1:111111111111:layer:common-deps:3
+</pre>
+<table>
+<tr><th>Nên dùng layer khi</th><th>Không cần layer khi</th></tr>
+<tr><td>Nhiều hàm dùng chung bộ thư viện nặng</td><td>Chỉ có một vài hàm</td></tr>
+<tr><td>Muốn deploy code thật nhanh (zip code chỉ vài KB)</td><td>Dùng SAM build, nó tự đóng gói mỗi hàm</td></tr>
+<tr><td>Dùng layer có sẵn (Powertools, extension của AWS)</td><td></td></tr>
+</table>
+<aside class="warn"><p>Layer có <b>phiên bản cố định</b>. Publish bản mới không tự cập nhật hàm: phải đổi ARN trong cấu hình hàm. Tối đa 5 layer mỗi hàm, tổng hàm + layer sau giải nén tối đa 250 MB.</p></aside>
+
+<h2>Cách 3: container image</h2>
+<p>Khi thư viện quá nặng (pandas + numpy + scikit-learn vượt 250 MB), hoặc cần cài gói hệ thống, đóng gói hàm thành <b>container image</b> (tối đa 10 GB):</p>
+<pre lang="docker" file="Dockerfile">
+FROM public.ecr.aws/lambda/python:3.13
+COPY requirements.txt ${LAMBDA_TASK_ROOT}
+RUN pip install -r requirements.txt --target ${LAMBDA_TASK_ROOT} --no-cache-dir
+COPY src/ ${LAMBDA_TASK_ROOT}
+CMD ["app.handler"]
+</pre>
+<pre lang="ps">
+$ACC = aws sts get-caller-identity --query Account --output text
+$REPO = "$ACC.dkr.ecr.ap-southeast-1.amazonaws.com/tasks-api"
+aws ecr create-repository --repository-name tasks-api
+aws ecr get-login-password | docker login --username AWS --password-stdin "$ACC.dkr.ecr.ap-southeast-1.amazonaws.com"
+
+# --provenance=false: Lambda không nhận image kèm attestation manifest
+docker buildx build --platform linux/arm64 --provenance=false -t "${REPO}:v1" --push .
+
+aws lambda create-function --function-name tasks-api-img --package-type Image `
+  --code ImageUri="${REPO}:v1" --architectures arm64 --role $ROLE_ARN --timeout 15 --memory-size 1024
+</pre>
+<p>Image được build trên Linux trong Docker nên không có vấn đề wheel Windows. Đổi lại: cold start lần đầu sau deploy có thể chậm hơn, phải quản lý ECR, không sửa code trên Console được.</p>
+
+<h2>Giảm kích thước gói, giảm cold start</h2>
+<ul>
+<li>Chỉ đóng gói thư viện thật sự dùng. Tách <code>requirements.txt</code> (chạy) và <code>requirements-dev.txt</code> (pytest, moto, black...).</li>
+<li>Không đóng gói thư mục <code>tests/</code>, <code>.venv/</code>, <code>__pycache__/</code>, file <code>.git</code>.</li>
+<li>Import nặng mà ít dùng thì import bên trong hàm cần nó, không import ở đầu file.</li>
+<li>Xem kích thước từng thư viện: <code>Get-ChildItem build -Directory | ForEach-Object { "{0,8:N1} MB  {1}" -f ((Get-ChildItem $_ -Recurse | Measure-Object Length -Sum).Sum / 1MB), $_.Name } | Sort-Object -Descending</code></li>
+</ul>
+
+<h2>Cố định phiên bản thư viện</h2>
+<pre lang="text" file="requirements.txt">
+aws-lambda-powertools[tracer]==3.5.0
+psycopg[binary]==3.2.4
+pydantic==2.10.6
+</pre>
+<p>Ghi chính xác phiên bản (<code>==</code>) để bản deploy hôm nay và tháng sau giống hệt nhau. Số phiên bản ở trên chỉ là ví dụ, dùng phiên bản mà dự án đang dùng. Nâng cấp có chủ đích, chạy test, rồi mới đổi số.</p>
+<aside class="tip"><p>Công cụ <code>pip-tools</code> (<code>pip-compile</code>) hoặc <code>uv</code> sinh file khoá có cả thư viện phụ thuộc gián tiếp: <code>uv pip compile requirements.in -o requirements.txt</code>.</p></aside>
+
+<quiz q="Hàm arm64 báo No module named 'pydantic_core._pydantic_core' sau khi bạn zip thư mục .venv\Lib\site-packages từ Windows. Cách sửa?">
+- Nâng cấp pydantic lên bản mới nhất
+- Đổi hàm sang x86_64
++ Cài lại bằng pip với --platform manylinux..._aarch64 --only-binary=:all: --python-version 3.13, hoặc sam build --use-container
+- Thêm pydantic_core vào biến môi trường PYTHONPATH
+? Thư viện trong venv Windows là bản cho Windows. Lambda cần bản Linux đúng kiến trúc và đúng phiên bản Python.
+</quiz>
+<quiz q="Lambda báo Unable to import module 'app': No module named 'app'. File zip có cấu trúc build/app.py, build/core/... Lỗi ở đâu?">
++ app.py phải nằm ở gốc zip, đang bị bọc trong thư mục build/
+- Handler phải là main.handler
+- Thiếu file __init__.py ở gốc
+- Runtime sai phiên bản
+? Zip nội dung của thư mục, không zip chính thư mục. Hoặc đổi handler thành build/app.handler (không nên).
+</quiz>
+
+<details class="ex"><summary>Đóng gói và deploy API công việc</summary>
+<p>Dùng <code>build.ps1</code> và <code>make_zip.py</code> đóng gói API ở chặng 3 (có psycopg, pydantic, Powertools), deploy bằng <code>update-function-code</code>, gọi thử. Sau đó tách thư viện ra layer, deploy lại hàm chỉ còn code, so sánh kích thước zip và thời gian cold start (Init Duration) giữa hai cách.</p>
+<details class="sol"><summary>Kết quả tham khảo</summary>
+<pre lang="out" sim="1">
+Gói đầy đủ:      function.zip 14.8 MB   Init Duration: 612 ms
+Code + layer:    function.zip  0.03 MB  Init Duration: 598 ms   (layer 14.7 MB)
+Bỏ boto3 khỏi gói: function.zip 3.1 MB   Init Duration: 540 ms
+</pre>
+<p>Layer không làm cold start nhanh hơn đáng kể (Lambda vẫn phải tải cùng lượng dữ liệu), lợi ích chính là deploy code nhanh và dùng chung. Thứ thật sự giảm cold start là bớt thư viện và bớt việc ở pha INIT.</p>
+</details>
+</details>
